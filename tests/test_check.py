@@ -33,6 +33,7 @@ class CheckTests(unittest.TestCase):
         self.profile = "ap\nmanual"
         conf = (ROOT / "config/dnsmasq.conf").read_text()
         self.file = self.enterContext(patch.object(Path, "read_text", return_value=conf))
+        self.version = self.enterContext(patch.object(check, "expected_version", return_value="0.5"))
         self.commands = self.enterContext(patch.object(check.subprocess, "check_output", side_effect=self.reply))
         self.http = self.enterContext(patch.object(check, "HTTPConnection"))
         self.response = self.http.return_value.getresponse.return_value
@@ -68,6 +69,12 @@ class CheckTests(unittest.TestCase):
         self.assertIn("[FAIL] Kiosk", self.report(1))
         self.services["pint-display.service"] = ENABLED
         self.assertIn("[PASS] Kiosk", self.report(0))
+
+    def test_rollback_requires_the_running_version_to_match_the_selected_app(self):
+        self.version.return_value = "0.6"
+        self.assertIn("[FAIL] PiNT API", self.report(1))
+        self.data["version"] = "0.6"
+        self.assertIn("[PASS] PiNT API", self.report(0))
 
     def test_ethernet_and_wildcard_listeners_fail(self):
         for other in ("0.0.0.0:5000", "192.0.2.10%eth0:5000", "[::]:5000"):

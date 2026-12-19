@@ -1,4 +1,20 @@
-# PiNT v0.5 bench checklist
+# PiNT bench checklist
+
+## v0.6 development checks on 19 December 2026
+
+Keep the published v0.5 installation as the working baseline. The goal is a usable on-demand wired test, a shareable support report, app update and rollback over SSH, browser themes and a private form for changing the Wi-Fi password. The regular HTTP dashboard has no privileged API. The [v0.7 installation prompt](roadmap.md) is a later idea.
+
+The Pi rebooted with Ethernet unplugged. After the phone test, Ethernet reconnected, Docker was active and all 14 v0.5 checks passed. The published [branch](https://github.com/ReeceRRG12/PiNT-Hardware/actions/runs/50440977712) and [tag](https://github.com/ReeceRRG12/PiNT-Hardware/actions/runs/50440977658) checks both passed. All 47 files downloaded from GitHub matched the v0.5 tag.
+
+- All 113 Python tests passed on the Pi in a temporary directory using the v0.5 Python environment. The live application, credentials and service configurations stayed on v0.5.
+- A single authorised run of the v0.6 test API on that Pi received three of three gateway replies with 1.06 ms mean latency. A single query to the wired resolver returned two IPv4 answers in 10.27 ms. No device addresses are recorded here.
+- The support report read the Pi's uptime, CPU temperature, power status and free space. After correcting a v0.5 label mismatch it recognised all 14 passing checks. Custom password samples survived NetworkManager offline parsing. No live password change was attempted.
+- In Chrome, the simulated dashboard passed five-tab, network result, theme persistence, update and report download checks at 320×480, 390×844 and 1180×940. The private form rejected mismatched inputs and sent one valid submission to a dummy handler.
+- The release checker identified the real v0.5 tag, checked the archive downloaded by commit and declined a downgrade. App activation, failed-start recovery and offline swaps used test directories and simulated service calls.
+
+**Next hardware test.** On a spare card with a working v0.5 baseline, install the v0.6 folder using `./setup.command --headless`. Verify the phone and support report under the service account. Test the SSH password form over wired Ethernet and reconnect a phone. With internet disconnected, swap back to v0.5, confirm `pint-check` and the new password, then swap forward. A clean-card setup, a live compatible GitHub update and the optional display still need separate verification.
+
+## v0.5 headless baseline
 
 Confirm that a new user can go from a freshly imaged Pi 4 to an isolated, working tester with one setup command. Use a trusted setup LAN and authorised test ports. A prebuilt OS image and an automated v0.3 migration are outside this release.
 

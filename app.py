@@ -5,14 +5,15 @@ import os
 import threading
 import time
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 from scapy.all import sniff
 
-from pint import VERSION, dhcp, network
+from pint import VERSION, connectivity, dhcp, network, releases, support
 from pint.discovery import Discovery
 
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 1024
 LOG = logging.getLogger("pint")
 FILTERS = {
     "lldp": "ether proto 0x88cc",
@@ -205,6 +206,56 @@ class Monitor:
 
 
 monitor = Monitor(active=os.environ.get("PINT_ACTIVE") == "1")
+_action_lock = threading.Lock()
+_next_run = {}
+_delays = {"connectivity": 5, "updates": 30, "support": 5}
+
+
+@app.post("/api/<action>")
+def action_request(action):
+    if action not in _delays:
+        return jsonify(error="Unknown action."), 404
+    # The public dashboard has no privileged controls. Keep browser actions
+    # same-origin and explicit, even when the hotspot has no upstream network.
+    if (request.host not in ("127.0.0.1:5000", "192.168.50.1:5000", "localhost:5000", "127.0.0.1:5050")
+            or request.headers.get("Origin") != "http://" + request.host
+            or request.headers.get("X-PiNT-Action") != "1" or not request.is_json):
+        return jsonify(error="Open the dashboard at its local address."), 403
+    data = request.get_json(silent=True)
+    allowed = {"hostname"} if action == "connectivity" else set()
+    if not isinstance(data, dict) or set(data) - allowed:
+        return jsonify(error="Unexpected request fields."), 400
+    if not _action_lock.acquire(blocking=False):
+        return jsonify(error="Another check is running. Try again shortly."), 429
+    try:
+        now = time.monotonic()
+        if now < _next_run.get(action, 0):
+            return jsonify(error="Please wait before repeating this check."), 429
+        _next_run[action] = now + _delays[action]
+        if action == "support":
+            return jsonify(report=support.report(monitor.health()))
+        if action == "updates":
+            try:
+                return jsonify(releases.check(VERSION))
+            except (RuntimeError, ValueError, OSError):
+                return jsonify(error="Could not check GitHub. Check Ethernet, internet and the Pi clock."), 503
+        before = monitor.snapshot()
+        if before["health"]["link"] != "up":
+            return jsonify(error="Connect Ethernet to run this test."), 409
+        if before["health"]["status"] != "ok" or before["health"]["network_manager"] != "ok":
+            return jsonify(error="Waiting for current Ethernet readings. Try again shortly."), 409
+        try:
+            result = connectivity.run(before, data.get("hostname", "example.com"))
+        except ValueError:
+            return jsonify(error="Enter a DNS name such as example.com, without an IP address or URL."), 400
+        after = monitor.snapshot()
+        if (before["health"]["generation"] != after["health"]["generation"]
+                or before["ip"] != after["ip"] or after["health"]["link"] != "up"
+                or after["health"]["status"] != "ok"):
+            return jsonify(error="Ethernet changed during the test. Run it again."), 409
+        return jsonify(result)
+    finally:
+        _action_lock.release()
 
 
 @app.after_request
@@ -269,7 +320,7 @@ def main():
     logging.basicConfig(level=logging.INFO)
     monitor.start()
     # The separate hotspot-only socket forwards to this loopback address.
-    serve(app, host="127.0.0.1", port=5000)
+    serve(app, host="127.0.0.1", port=5000, max_request_body_size=4096)
 
 
 if __name__ == "__main__":

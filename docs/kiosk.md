@@ -1,6 +1,6 @@
 # MPI3501 kiosk on Pi 4
 
-**Experimental in v0.5.** This setup targets the 3.5-inch MPI3501 with an ILI9486 display and XPT2046 resistive touch controller. It needs a bench check on the actual panel. Other 3.5-inch boards can use different pins or controllers.
+**Experimental.** This setup targets the 3.5-inch MPI3501 with an ILI9486 display and XPT2046 resistive touch controller. It needs a bench check on the actual panel. Other 3.5-inch boards can use different pins or controllers.
 
 ## First boot
 

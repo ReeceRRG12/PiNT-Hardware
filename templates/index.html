@@ -20,6 +20,12 @@
             <span id="clock"></span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3v6h-6M20.5 9a9 9 0 1 0 .2 5"/></svg>
         </button>
+        <button id="settings" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-controls="settings-dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M10 2h4l.6 2.4 2.1 1.2 2.4-.7 2 3.5-1.8 1.7v3.8l1.8 1.7-2 3.5-2.4-.7-2.1 1.2L14 22h-4l-.6-2.4-2.1-1.2-2.4.7-2-3.5 1.8-1.7v-3.8L2.9 8.4l2-3.5 2.4.7 2.1-1.2Z"/>
+                <circle cx="12" cy="12" r="3.5"/>
+            </svg>
+        </button>
     </header>
     <nav aria-label="Dashboard">
         <button id="tab-ip" aria-controls="ip" aria-pressed="true">
@@ -46,10 +52,78 @@
     <div id="notice" role="status"></div>
     <main id="content">
         <section id="ip" aria-labelledby="tab-ip">Reading the current port…</section>
-        <section id="interface" aria-labelledby="tab-interface" hidden></section>
+        <section id="interface" aria-labelledby="tab-interface" hidden>
+            <article id="network-test" class="wide">
+                <h2>Network test · eth0</h2>
+                <p class="explain" id="test-explain">Ping the gateway and look up a DNS name. Use only on authorised networks, even in passive mode.</p>
+                <div class="test-form">
+                    <label for="test-hostname">DNS name</label>
+                    <input id="test-hostname" value="example.com" maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" aria-describedby="test-explain">
+                    <button id="run-test" type="button" class="action primary" disabled>Run test</button>
+                </div>
+                <p id="test-status" class="feedback" role="status"></p>
+                <div id="test-results"></div>
+            </article>
+            <div id="interface-readings" class="wide"></div>
+        </section>
         <section id="neighbours" aria-labelledby="tab-neighbours" hidden></section>
         <section id="mdns" aria-labelledby="tab-mdns" hidden></section>
         <section id="dhcp" aria-labelledby="tab-dhcp" hidden></section>
     </main>
+    <dialog id="settings-dialog" aria-labelledby="settings-title">
+        <div class="dialog-head">
+            <h2 id="settings-title">Settings</h2>
+            <button type="button" id="close-settings" aria-label="Close settings" autofocus>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>
+            </button>
+        </div>
+        <div class="settings-body">
+            <article>
+                <h2>Theme</h2>
+                <div class="themes" role="group" aria-label="Theme">
+                    <button type="button" id="theme-dark" aria-pressed="true">Dark</button>
+                    <button type="button" id="theme-light" aria-pressed="false">Light</button>
+                    <button type="button" id="theme-contrast" aria-pressed="false">High contrast</button>
+                </div>
+                <p class="hint" id="theme-status">Applies to this browser only.</p>
+            </article>
+            <article>
+                <h2>Software updates</h2>
+                <p class="explain">Check GitHub for a newer PiNT release. Installation requires SSH.</p>
+                <button type="button" id="check-updates" class="action">Check for updates</button>
+                <p id="update-status" class="feedback" role="status"></p>
+                <details>
+                    <summary>Update commands for SSH</summary>
+                    <p class="explain">Check for a release on the Pi.</p>
+                    <pre>sudo pint-update check</pre>
+                    <p class="explain">Install the latest release.</p>
+                    <pre>sudo pint-update install</pre>
+                    <p class="explain">To return to the previous release, run</p>
+                    <pre>sudo pint-update rollback</pre>
+                </details>
+            </article>
+            <article>
+                <h2>Hotspot password</h2>
+                <p class="explain">Change the password privately over wired SSH. Phones on the hotspot will disconnect and need the new password.</p>
+                <details>
+                    <summary>Change hotspot password</summary>
+                    <p class="explain">On a computer connected to the wired network, replace the login and host with yours, then run</p>
+                    <pre id="hotspot-command">ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 admin@pint.local sudo pint-hotspot</pre>
+                    <button id="select-command" class="action" type="button">Select command</button>
+                    <p class="explain">Keep SSH open. Open the private form link printed in Terminal on that same computer. Enter your new password there.</p>
+                </details>
+            </article>
+            <article>
+                <h2>Support report</h2>
+                <p class="explain">Create a sanitised text report. Review it before sharing. Nothing is sent to support automatically.</p>
+                <div class="report-actions">
+                    <button type="button" id="create-report" class="action">Preview report</button>
+                    <a id="download-report" class="action primary" download="pint-support.txt" hidden>Download .txt</a>
+                </div>
+                <p id="report-status" class="feedback" role="status"></p>
+                <pre id="report-preview" aria-label="Support report" tabindex="0" hidden></pre>
+            </article>
+        </div>
+    </dialog>
 </body>
 </html>

@@ -425,7 +425,7 @@ class MonitorTests(unittest.TestCase):
         with patch("app.monitor.start") as start, patch("waitress.serve") as serve:
             app.main()
         start.assert_called_once()
-        serve.assert_called_once_with(app.app, host="127.0.0.1", port=5000)
+        serve.assert_called_once_with(app.app, host="127.0.0.1", port=5000, max_request_body_size=4096)
 
 
 class ProbeTests(unittest.TestCase):

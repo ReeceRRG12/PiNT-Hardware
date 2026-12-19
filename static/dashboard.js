@@ -245,7 +245,8 @@ function dhcp(panel, d, health) {
 }
 
 function draw() {
-    const panel = byId(selected);
+    // Leave the Link controls mounted while fresh readings arrive.
+    const panel = byId(selected === 'interface' ? 'interface-readings' : selected);
     const health = snapshot?.health;
     const data = snapshot?.[selected];
     const content = document.createDocumentFragment();
@@ -289,6 +290,172 @@ async function read(name, signal) {
     }
 }
 
+// Manual actions never run as part of polling or when a tab opens.
+async function action(name, body, controller = new AbortController()) {
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    let response, data;
+    try {
+        response = await fetch('/api/' + name, {
+            method: 'POST', cache: 'no-store', mode: 'same-origin', redirect: 'error',
+            headers: {'Content-Type': 'application/json', 'X-PiNT-Action': '1'},
+            signal: controller.signal, body: JSON.stringify(body)
+        });
+        data = await response.json();
+    } catch {
+        throw new Error(controller.signal.aborted ? 'Request timed out. Try again.' : 'Cannot reach PiNT. Try again.');
+    } finally {
+        clearTimeout(timeout);
+    }
+    if (!response.ok) throw new Error(data?.error || 'Request failed. Try again.');
+    return data;
+}
+
+function feedback(id, text, state = '') {
+    const target = byId(id);
+    target.setAttribute('data-state', state);
+    if (target.textContent !== text) target.textContent = text;
+}
+
+let testController = null;
+function syncTest(next) {
+    const linked = next?.health?.link === 'up';
+    if (!linked || next.health.generation !== snapshot?.health.generation ||
+        snapshot?.health.link !== 'up' || next.session.age_seconds < snapshot.session.age_seconds) {
+        testController?.abort();
+        testController = null;
+        byId('test-results').replaceChildren();
+        feedback('test-status', linked ? '' : 'Connect Ethernet to run a test.');
+    }
+    byId('run-test').disabled = !linked || testController !== null;
+}
+
+function testResults({gateway, dns, hostname}) {
+    const latency = ms => Number.isFinite(ms) ? ms.toFixed(1) + ' ms' : null;
+    const panel = element('div', '');
+    const resolver = element('div', '');
+    const gatewayStatus = {ok: 'Reachable', partial: 'Partial loss', timeout: 'No reply',
+                           unavailable: 'Unavailable', error: 'Test failed'};
+    const dnsStatus = {ok: dns.addresses.length ? 'Resolved' : 'No IPv4 records',
+                       nxdomain: 'Name not found', timeout: 'No reply',
+                       unavailable: 'Unavailable', error: 'Lookup failed'};
+    panel.append(element('h3', '', 'Gateway'),
+        field('Status', gatewayStatus[gateway.status], gateway.status === 'ok' ? 'green' : 'amber'));
+    if (gateway.sent > 0) {
+        panel.append(field('Replies', gateway.received + ' of ' + gateway.sent),
+            field('Packet loss', Number.isFinite(gateway.loss_percent) ? gateway.loss_percent + '%' : null),
+            field('Mean latency', latency(gateway.latency_ms)));
+    }
+    resolver.append(element('h3', '', 'DNS'),
+        field('Name', hostname),
+        field('Status', dnsStatus[dns.status], dns.status === 'ok' && dns.addresses.length ? 'green' : 'amber'),
+        field('Lookup time', latency(dns.latency_ms)));
+    if (dns.addresses.length) resolver.append(field('IPv4', dns.addresses.join(', ')));
+    byId('test-results').replaceChildren(panel, resolver);
+}
+
+byId('run-test').addEventListener('click', async () => {
+    if (testController || snapshot?.health.link !== 'up') return;
+    const hostname = byId('test-hostname').value.trim();
+    byId('test-results').replaceChildren();
+    if (!hostname) {
+        feedback('test-status', 'Enter a DNS name to test.', 'error');
+        byId('test-hostname').focus();
+        return;
+    }
+    const current = new AbortController();
+    testController = current;
+    byId('run-test').disabled = true;
+    feedback('test-status', 'Checking the gateway and DNS…');
+    try {
+        const result = await action('connectivity', {hostname}, current);
+        if (current !== testController) return;
+        testResults(result);
+        feedback('test-status', 'Test completed at ' + new Date().toLocaleTimeString('en-GB'));
+    } catch (e) {
+        if (current === testController) feedback('test-status', e.message, 'error');
+    } finally {
+        if (current === testController) {
+            testController = null;
+            byId('run-test').disabled = false;
+        }
+    }
+});
+
+const settings = byId('settings-dialog');
+byId('settings').addEventListener('click', () => settings.showModal());
+byId('close-settings').addEventListener('click', () => settings.close());
+byId('select-command').addEventListener('click', () => {
+    // The hotspot runs over HTTP. Native selection works without clipboard privileges.
+    const range = document.createRange();
+    range.selectNodeContents(byId('hotspot-command'));
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+});
+const themes = ['dark', 'light', 'contrast'];
+function applyTheme(value) {
+    const active = themes.includes(value) ? value : 'dark';
+    document.documentElement.setAttribute('data-theme', active);
+    for (const theme of themes) {
+        byId('theme-' + theme).setAttribute('aria-pressed', String(theme === active));
+    }
+}
+function restoreTheme() {
+    try { return localStorage.getItem('pint.theme'); }
+    catch { return 'dark'; }
+}
+applyTheme(restoreTheme());
+for (const theme of themes) {
+    byId('theme-' + theme).addEventListener('click', () => {
+        applyTheme(theme);
+        try { localStorage.setItem('pint.theme', theme); }
+        catch { byId('theme-status').textContent = 'This browser cannot save the theme after reload.'; }
+    });
+}
+
+byId('check-updates').addEventListener('click', async () => {
+    const button = byId('check-updates');
+    if (button.disabled) return;
+    button.disabled = true;
+    feedback('update-status', 'Checking GitHub…');
+    try {
+        const {current, latest, available} = await action('updates', {});
+        const info = available ? 'v' + latest + ' is available. Installed v' + current + '.'
+                               : 'Running v' + current + '. No newer release available.';
+        feedback('update-status', info, 'ok');
+    } catch (e) {
+        feedback('update-status', e.message, 'error');
+    } finally {
+        button.disabled = false;
+    }
+});
+
+byId('create-report').addEventListener('click', async () => {
+    const button = byId('create-report');
+    if (button.disabled) return;
+    button.disabled = true;
+    const link = byId('download-report');
+    const preview = byId('report-preview');
+    if (link.href) URL.revokeObjectURL(link.href);
+    link.removeAttribute('href');
+    link.hidden = preview.hidden = true;
+    preview.textContent = '';
+    feedback('report-status', 'Preparing report…');
+    try {
+        const {report} = await action('support', {});
+        if (typeof report !== 'string' || !report.trim()) throw new Error('No report available.');
+        preview.textContent = report;
+        preview.hidden = false;
+        link.href = URL.createObjectURL(new Blob([report], {type: 'text/plain;charset=utf-8'}));
+        link.hidden = false;
+        feedback('report-status', 'Report ready for review.', 'ok');
+    } catch (e) {
+        feedback('report-status', e.message, 'error');
+    } finally {
+        button.disabled = false;
+    }
+});
+
 async function refresh() {
     const button = byId('refresh');
     if (button.disabled) return;
@@ -298,6 +465,7 @@ async function refresh() {
     try {
         // The server builds all panels under one lock for a single cable session.
         const next = await read('snapshot', request.signal);
+        syncTest(next?.health && next.session ? next : null);
         if (!next?.health || !next.session) {
             snapshot = null;
             pending = 'PiNT unreachable. Retrying…';

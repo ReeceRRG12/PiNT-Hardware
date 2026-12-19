@@ -2,7 +2,7 @@
 
 ## Start with the local health report
 
-On v0.5, run `pint-check` on the Pi without sudo. Each line reports a local check without dumping passwords, hostnames or address data. The command returns exit code 1 if any check fails. A disconnected Ethernet cable is a valid state. Local checks cannot prove a phone has obtained a lease or verify isolation from a second machine.
+On v0.5 and later, run `pint-check` on the Pi without sudo. Each line reports a local check without dumping passwords, hostnames or address data. The command returns exit code 1 if any check fails. A disconnected Ethernet cable is a valid state. Local checks cannot prove a phone has obtained a lease or verify isolation from a second machine.
 
 - **Monitor or capture failed**. Check `journalctl -u pint` and verify eth0 exists.
 - **Hotspot or DHCP failed**. Check `journalctl -u pint-hotspot` and confirm the WLAN country is configured.
@@ -49,6 +49,12 @@ To retrieve a forgotten password privately, run this on the Pi. Do not include t
 ```sh
 sudo grep '^psk=' /etc/NetworkManager/system-connections/pint-hotspot.nmconnection
 ```
+
+## Private settings and updates
+
+The v0.6 password link opens on the computer that started the SSH tunnel. Keep SSH open and use the full link once within five minutes. If the page expired, start the command again. If port 8765 is busy, close the previous session first. An unsuccessful restart triggers an attempt to restore the original Wi-Fi profile. Use wired SSH to run `pint-check` and confirm the hotspot is back before reconnecting the phone. Never share the link or screenshot it.
+
+If `pint-update` is missing, install the v0.6 folder once from a wired connection. If the update check cannot contact GitHub, check DNS, internet access and the Pi clock. If system requirements changed, use the full installer from the target release. A rollback needs one complete previous build. Keep the installer backups private, as they can contain Wi-Fi credentials. Do not change the current symlink, create installation markers manually or edit release permissions to force an incomplete update.
 
 ## Readings missing
 

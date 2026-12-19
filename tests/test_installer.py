@@ -21,7 +21,7 @@ class InstallerTests(unittest.TestCase):
         self.root = Path(work.name).resolve()
         locations = dict(PREFIX="opt/pint", PROFILE="etc/nm/pint-hotspot.nmconnection",
                          ENV="etc/pint/pint.env", SYSTEMD="etc/systemd/system",
-                         BACKUPS="var/backups/pint", CHECK="usr/local/bin/pint-check")
+                         BACKUPS="var/backups/pint", CHECK="usr/local/bin/pint-check", ADMIN="usr/local/sbin")
         for name, item in locations.items():
             self.override(name, self.root / item)
         self.run = self.override("run", Mock())
@@ -84,6 +84,11 @@ class InstallerTests(unittest.TestCase):
         setup.activate(first, initial)
         self.assertEqual(setup.PROFILE.stat().st_mode & 0o777, 0o600)
         self.assertEqual(setup.CHECK.stat().st_mode & 0o777, 0o755)
+        for tool in ("pint-hotspot", "pint-update"):
+            self.assertEqual((setup.ADMIN / tool).stat().st_mode & 0o777, 0o755)
+        for asset in ("installer/install.py", "installer/admin.html", "pint/releases.py",
+                      "pint/VERSION", "config/pint.service", "requirements.txt"):
+            self.assertEqual((setup.PREFIX / "tools" / asset).read_bytes(), (setup.SOURCE / asset).read_bytes())
         self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=0\n")
         self.assertEqual(setup.render_config(False), (initial, secret))
         second = setup.stage_release()
@@ -327,7 +332,8 @@ fi
         self.assertIn("bash install.sh --kiosk --passive", launch)
         with tarfile.open(self.path / "archive.tgz") as archive:
             names = archive.getnames()
-        for name in ("installer/install.py", "installer/check.py", "pint/VERSION", "install.sh", "config/pint.service",
+        for name in ("installer/install.py", "installer/check.py", "installer/update.py", "installer/hotspot.py",
+                     "installer/admin.html", "pint/releases.py", "pint/VERSION", "install.sh", "config/pint.service",
                      "kiosk/install.sh", "app.py", "static/dashboard.js",
                      "templates/index.html", "pint/discovery.py", "requirements.txt"):
             self.assertIn(name, names)

@@ -10,6 +10,7 @@ import platform
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ CONFIG = SOURCE / "config"
 VERSION = (SOURCE / "pint/VERSION").read_text().strip()
 PREFIX = Path("/opt/pint")
 CHECK = Path("/usr/local/bin/pint-check")
+ADMIN = Path("/usr/local/sbin")
 PROFILE = Path("/etc/NetworkManager/system-connections/pint-hotspot.nmconnection")
 ENV = Path("/etc/pint/pint.env")
 SYSTEMD = Path("/etc/systemd/system")
@@ -147,15 +149,19 @@ def hotspot_password():
     return " ".join("".join(secrets.choice(pool) for pool in pattern) for _ in range(3))
 
 
+def valid_password(value):
+    return (isinstance(value, str) and 12 <= len(value) <= 63
+            and value.strip() == value and "  " not in value
+            and bool(re.fullmatch(r"[A-Za-z0-9 ._!@+=?-]+", value)))
+
+
 def render_config(active):
     # Preserve the generated secret across updates. It never appears on a command line.
     if PROFILE.exists():
-        # Keep earlier mixed-case credentials as well as the space-separated format.
-        match = re.search(r"^psk=([A-Za-z0-9_-]{16,63}|[a-z]{5}(?: [a-z]{5}){2})$",
-                          PROFILE.read_text(), re.MULTILINE)
-        if not match:
+        keys = re.findall(r"^psk=(.*)$", PROFILE.read_text(), re.MULTILINE)
+        if len(keys) != 1 or not valid_password(keys[0]):
             raise ValueError(f"Unexpected hotspot password format in {PROFILE}. Check before updating.")
-        password = match[1]
+        password = keys[0]
     else:
         password = hotspot_password()
     profile = (CONFIG / "hotspot.nmconnection").read_text().replace("@PASSWORD@", password)
@@ -163,7 +169,15 @@ def render_config(active):
         PROFILE: (profile, 0o600),
         ENV: (f"PINT_ACTIVE={int(active)}\n", 0o600),
         CHECK: ((SOURCE / "installer/check.py").read_text(), 0o755),
+        ADMIN / "pint-update": ((SOURCE / "installer/update.py").read_text(), 0o755),
+        ADMIN / "pint-hotspot": ((SOURCE / "installer/hotspot.py").read_text(), 0o755),
     }
+    # Keep privileged helpers independent of the active web application.
+    for pattern in ("installer/*.py", "installer/admin.*", "config/*",
+                    "requirements.txt", "pint/VERSION", "pint/releases.py"):
+        for path in SOURCE.glob(pattern):
+            if path.is_file() and not path.is_symlink():
+                files[PREFIX / "tools" / path.relative_to(SOURCE)] = (path.read_text(), 0o644)
     for name in ("dnsmasq.conf", "firewall.nft"):
         files[ENV.parent / name] = ((CONFIG / name).read_text(), 0o644)
     for name in (*UNITS, "pint-web.service"):
@@ -292,7 +306,8 @@ def activate(release, files):
             changes[path] = before
             if before is not None:
                 backup.mkdir(mode=0o700, parents=True, exist_ok=True)
-                atomic_write(backup / path.name, before[0], 0o600)
+                target = path.relative_to(PREFIX) if path.is_relative_to(PREFIX) else path.name
+                atomic_write(backup / target, before[0], 0o600)
     if backup.exists():
         print(f"Previous configuration saved in {backup}")
     try:
@@ -333,13 +348,14 @@ def activate(release, files):
 def install(args):
     print("Checking the card, wired connection and network settings…")
     os_name = preflight(args)
+    new_hotspot = not PROFILE.exists()
     files, password = render_config(args.active)
     os.environ.update(DEBIAN_FRONTEND="noninteractive", LC_ALL="C")
     os.umask(0o022)
     print("Installing system packages…")
     run("apt-get", "update", "-o", "APT::Update::Error-Mode=any")
     run("apt-get", "install", "-y", "--no-install-recommends", "python3-venv", PCAP[os_name],
-        "ca-certificates", "dnsmasq-base", "nftables", "rfkill", "iproute2")
+        "ca-certificates", "dnsmasq-base", "nftables", "rfkill", "iproute2", "iputils-ping")
     run("dnsmasq", "--test", f"--conf-file={CONFIG / 'dnsmasq.conf'}")
     run("nft", "--check", "--file", CONFIG / "firewall.nft")
     if not (PREFIX / "current").exists() and run(
@@ -350,12 +366,16 @@ def install(args):
     print("Preparing an isolated PiNT release…")
     release = stage_release()
     print("Starting PiNT and checking packet listeners and hotspot…")
+    # Do not abandon an in-progress service switch if the SSH terminal closes.
+    previous_hup = signal.signal(signal.SIGHUP, signal.SIG_IGN)
     try:
         activate(release, files)
     except BaseException:
         if (PREFIX / "current").resolve() != release:
             shutil.rmtree(release)
         raise
+    finally:
+        signal.signal(signal.SIGHUP, previous_hup)
     # Keep credentials visible at the end, even if the optional screen setup fails.
     try:
         if args.kiosk:
@@ -363,7 +383,9 @@ def install(args):
             run("bash", "kiosk/install.sh", cwd=SOURCE)
     finally:
         print(f"\nDashboard ready. Join Wi-Fi PiNT, then open http://{HOTSPOT}:5000")
-        if sys.stdout.isatty():
+        if not new_hotspot:
+            print("Your existing Wi-Fi password has been kept.")
+        elif sys.stdout.isatty():
             print(f"Hotspot password: {password}")
         else:
             print(f"Read the root-only psk entry in {PROFILE} for the hotspot password.")

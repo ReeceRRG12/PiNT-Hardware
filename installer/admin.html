@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Hotspot password · PiNT Settings</title>
+    <link rel="stylesheet" href="/admin.css">
+    <script defer src="/admin.js"></script>
+</head>
+<body>
+<main>
+    <header><strong>PiNT</strong> / Settings <span>Private session</span></header>
+    <h1>Hotspot password</h1>
+    <p>Save the new password before applying it. Devices connected to PiNT will disconnect. Rejoin Wi-Fi using the new password.</p>
+    <form id="change">
+        <label for="password">New password</label>
+        <input id="password" type="password" minlength="12" maxlength="63" autocomplete="new-password" required aria-describedby="hint">
+        <small id="hint">Use 12 to 63 letters, numbers, single spaces or . _ ! @ + = ? -</small>
+        <label for="confirm">Confirm password</label>
+        <input id="confirm" type="password" minlength="12" maxlength="63" autocomplete="new-password" required>
+        <label class="show"><input id="show" type="checkbox"> Show passwords</label>
+        <button id="apply" type="submit" disabled>Change password</button>
+    </form>
+    <p role="status" id="status">Keep the SSH window open until this change finishes.</p>
+</main>
+</body>
+</html>

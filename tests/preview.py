@@ -8,6 +8,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from waitress import serve
+from flask import request
 from scapy.layers.dns import DNSRR, DNSRRSRV
 
 import app
@@ -66,6 +67,21 @@ def preview():
     app.monitor = monitor
 
     app.app.before_request(advance)
+
+    @app.app.before_request
+    def demo_actions():
+        # The preview must never probe a real port or contact GitHub.
+        if request.method != "POST":
+            return None
+        if request.path == "/api/connectivity":
+            return {"gateway": {"sent": 3, "received": 3, "loss_percent": 0, "latency_ms": 1.2, "status": "ok"},
+                    "dns": {"latency_ms": 6.3, "status": "ok", "addresses": ["192.0.2.88"]},
+                    "hostname": (request.get_json(silent=True) or {}).get("hostname", "example.com")}
+        if request.path == "/api/updates":
+            return {"current": app.VERSION, "latest": app.VERSION, "available": False}
+        if request.path == "/api/support":
+            return {"report": f"PiNT v{app.VERSION} support report\nSimulated readings\nMonitor: ok\n"}
+        return {"error": "Unknown preview action."}, 404
 
     return app.app
 

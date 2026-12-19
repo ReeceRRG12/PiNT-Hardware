@@ -5,6 +5,7 @@ from http.client import HTTPConnection, HTTPException
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 
@@ -74,6 +75,21 @@ def dhcp_scope():
                         for rule in rules))
 
 
+def expected_version():
+    current = Path("/opt/pint/current")
+    try:
+        version = (current / "pint/VERSION").read_text().strip()
+    except FileNotFoundError:
+        release = current.resolve()
+        if (release.parent == current.parent / "releases" and release.name.startswith("v0.4-")
+                and (release / ".pint-installed").is_file()):
+            return "0.4"
+        return None
+    except OSError:
+        return None
+    return version if re.fullmatch(r"\d+\.\d+(?:\.\d+)?", version) else None
+
+
 def checks():
     yield "Monitor running and enabled", ready(unit("pint.service"))
     yield "Hotspot running and enabled", ready(unit("pint-hotspot.service"))
@@ -96,8 +112,9 @@ def checks():
     })
 
     data = health()
-    yield "PiNT v0.5 API responding", (
-        data.get("version") == "0.5" and isinstance(data.get("active"), bool)
+    version = expected_version()
+    yield "PiNT API responding", (
+        version is not None and data.get("version") == version and isinstance(data.get("active"), bool)
         and data.get("status") in ("ok", "starting", "degraded"))
     yield "Monitor ready", data.get("status") == "ok"
     wired = (data.get("link"), data.get("network_manager"))
