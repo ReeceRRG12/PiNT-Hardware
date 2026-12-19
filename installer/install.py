@@ -18,7 +18,9 @@ from urllib.request import build_opener, ProxyHandler
 
 SOURCE = Path(__file__).resolve().parents[1]
 CONFIG = SOURCE / "config"
+VERSION = (SOURCE / "pint/VERSION").read_text().strip()
 PREFIX = Path("/opt/pint")
+CHECK = Path("/usr/local/bin/pint-check")
 PROFILE = Path("/etc/NetworkManager/system-connections/pint-hotspot.nmconnection")
 ENV = Path("/etc/pint/pint.env")
 SYSTEMD = Path("/etc/systemd/system")
@@ -95,7 +97,7 @@ def preflight(args):
             raise ValueError(f"Found existing {service}. Use a new card to avoid changing your setup.")
     if not (PREFIX / "current").is_symlink() and any(path.exists() for path in
             (SYSTEMD / "pint.service", PROFILE, ENV, PREFIX / "current")):
-        raise ValueError("Existing PiNT files detected. Use a fresh card for the first v0.4 install.")
+        raise ValueError("Existing PiNT files detected. Use a fresh card for the first install.")
     if args.kiosk is None:
         if os_name == "bookworm":
             args.kiosk = input("Configure the optional MPI3501 touchscreen? [y/N] ").lower() in ("y", "yes")
@@ -136,6 +138,7 @@ def render_config(active):
     files = {
         PROFILE: (profile, 0o600),
         ENV: (f"PINT_ACTIVE={int(active)}\n", 0o600),
+        CHECK: ((SOURCE / "installer/check.py").read_text(), 0o755),
     }
     for name in ("dnsmasq.conf", "firewall.nft"):
         files[ENV.parent / name] = ((CONFIG / name).read_text(), 0o644)
@@ -170,7 +173,7 @@ def ensure_account():
 def stage_release():
     releases = PREFIX / "releases"
     releases.mkdir(parents=True, exist_ok=True)
-    dest = Path(tempfile.mkdtemp(dir=releases, prefix="v0.4-"))
+    dest = Path(tempfile.mkdtemp(dir=releases, prefix=f"v{VERSION}-"))
     try:
         dest.chmod(0o755)
         for group in ("app.py", "requirements.txt", "pint", "static", "templates"):
@@ -203,7 +206,7 @@ def point_to(release):
     link.replace(PREFIX / "current")
 
 
-def wait_for_monitor():
+def wait_for_monitor(version=VERSION):
     # Bypass any system HTTP proxy. A healthy unplugged Pi is a valid appliance.
     client = build_opener(ProxyHandler({}))
     last = "server not listening"
@@ -212,7 +215,7 @@ def wait_for_monitor():
             with client.open("http://127.0.0.1:5000/api/health", timeout=2) as response:
                 data = json.load(response)
             last = data
-            if (data.get("status") == "ok" and data.get("version") == "0.4"
+            if (data.get("status") == "ok" and data.get("version") == version
                     and all(data.get("listeners", {}).get(name) == "running"
                             for name in ("lldp", "cdp", "mdns"))):
                 return
@@ -238,10 +241,10 @@ def wait_for_hotspot():
     raise RuntimeError("Hotspot, DHCP or web socket unavailable. Check journalctl -u pint-hotspot.")
 
 
-def start_services():
+def start_services(version=VERSION):
     run("systemctl", "daemon-reload")
     run("systemctl", "restart", "pint.service")
-    wait_for_monitor()
+    wait_for_monitor(version)
     run("nmcli", "connection", "load", PROFILE)
     run("systemctl", "restart", "pint-hotspot.service")
     run("systemctl", "stop", "pint-web.service")
@@ -288,7 +291,8 @@ def activate(release, files):
                 atomic_write(path, *before)
         if old:
             point_to(old)
-            start_services()
+            # v0.4 releases predate the shared VERSION file.
+            start_services(old.name.split("-", 1)[0].removeprefix("v"))
         else:
             current.unlink(missing_ok=True)
             run("systemctl", "daemon-reload")
@@ -296,7 +300,7 @@ def activate(release, files):
         raise
     # Keep the last successful build. Only prune releases marked by this installer.
     (release / ".pint-installed").touch()
-    for directory in release.parent.glob("v0.4-*"):
+    for directory in release.parent.glob("v*-*"):
         if (directory not in (old, release) and not directory.is_symlink()
                 and (directory / ".pint-installed").is_file()):
             shutil.rmtree(directory)

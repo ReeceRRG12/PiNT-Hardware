@@ -35,7 +35,7 @@ echo "Copying PiNT to $target over SSH. You may be asked for the Pi password twi
 # Only transfer the installer and runtime, never .git, developer settings or a local venv.
 export COPYFILE_DISABLE=1
 stage=$(tar --exclude=__pycache__ --exclude='.DS_Store' -czf - \
-    install.sh installer/install.py config requirements.txt app.py pint static templates kiosk |
+    install.sh installer/install.py installer/check.py config requirements.txt app.py pint static templates kiosk |
     ssh -4 -T "$target" 'set -eu
         umask 077
         dir=$(mktemp -d /tmp/pint.XXXXXXXXXX)

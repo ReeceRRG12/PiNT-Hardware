@@ -23,8 +23,10 @@ class Node {
 async function dashboard() {
     const nodes = Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m => [m[1], new Node()]));
     const api = {
-        health: {status: 'ok', version: '0.4', link: 'up', active: false, generation: 1, now: 200,
+        health: {status: 'ok', version: '0.5', link: 'up', active: false, generation: 1, now: 200,
                  listeners: {lldp: 'running', cdp: 'running', mdns: 'running'}},
+        session: {age_seconds: 124, rx_errors: null, tx_errors: 0, rx_dropped: 0, tx_dropped: 1,
+                  samples: [{rx_bps: 1, tx_bps: 2}, {rx_bps: null, tx_bps: 8}, {rx_bps: 0, tx_bps: 1}]},
         ip: {dhcp_enabled: null, ip: '192.0.2.10'},
         interface: {rx_errors_total: null, tx_errors_total: 0, rx_bps: 0, tx_bps: null},
         neighbours: [{protocol: 'LLDP', system_name: 'AV <West> & Co', port_id: 'Gi1/1',
@@ -37,13 +39,12 @@ async function dashboard() {
         document: {
             getElementById: id => nodes[id],
             createElement: tag => { assert.notEqual(tag, 'a'); return new Node(); },
+            createElementNS: (ns, tag) => { assert.ok(['svg', 'path'].includes(tag)); return new Node(); },
             createDocumentFragment: () => new Node()
         },
         fetch: async url => {
-            assert.match(url, /^\/api\/[a-z]+$/);
-            const data = api[url.slice(5)];
-            if (typeof data === 'function') return data();
-            return {ok: data != null, json: () => structuredClone(data)};
+            assert.equal(url, '/api/snapshot');
+            return {ok: api.health != null, json: () => structuredClone(api)};
         },
         AbortController, setTimeout, clearTimeout, setInterval: () => {}
     });
@@ -71,7 +72,8 @@ test('uses only local assets and renders captured values as text', async () => {
 test('missing readings never imply a static lease, zero errors or no throughput', async () => {
     const {show} = await dashboard();
     assert.match(show('ip'), /Addressing Unknown/);
-    assert.match(show('interface'), /RX rate 0 bps TX rate Unknown Interface totals RX errors Unknown TX errors 0/);
+    assert.match(show('interface'), /RX 0 bps.*TX Unknown.*This connection RX errors Unknown TX errors 0/);
+    assert.match(show('interface'), /TX dropped 1.*Interface totals.*TX dropped Unknown/);
 });
 
 test('passive lease options differ from active DHCP query states', async () => {
@@ -91,22 +93,21 @@ test('passive lease options differ from active DHCP query states', async () => {
     }
 });
 
-test('a changed generation invalidates an in-flight snapshot, even after the link comes back', async () => {
+test('a new snapshot replaces the port, counters and history on a cable move', async () => {
     const {api, refresh, show, nodes} = await dashboard();
-    show('neighbours');
-    api.neighbours = () => {
-        api.health.generation++;
-        return {ok: true, json: () => [{system_name: 'Old switch'}]};
-    };
-    await refresh();
-    assert.match(nodes.neighbours.textContent, /Ethernet changed/);
-    assert.equal(nodes['tab-neighbours'].textContent, 'L2');
-    assert.doesNotMatch(show('ip'), /192\.0\.2/);
+    assert.match(show('ip'), /Gi1\/1.*AV <West> & Co/);
+    assert.match(show('ip'), /Peak 8 bps/);
+    assert.equal(nodes['count-neighbours'].textContent, '1');
     api.neighbours = [];
+    api.health.generation++;
     api.health.link = 'down';
+    api.ip = {};
+    api.session = {age_seconds: null, samples: []};
     await refresh();
+    assert.doesNotMatch(show('ip'), /192\.0\.2|Gi1\/1|Peak 8/);
+    assert.equal(nodes['count-neighbours'].textContent, '');
     assert.match(show('mdns'), /Waiting for Ethernet/);
-    assert.equal(nodes['tab-mdns'].textContent, 'mDNS');
+    assert.equal(nodes['count-mdns'].textContent, '');
     assert.equal(nodes.link.textContent, 'Link down');
 });
 

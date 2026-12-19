@@ -1,5 +1,14 @@
 # Setup and recovery
 
+## Start with the local health report
+
+On v0.5, run `pint-check` on the Pi without sudo. Each line reports a local check without dumping passwords, hostnames or address data. The command returns exit code 1 if any check fails. A disconnected Ethernet cable is a valid state. Local checks cannot prove a phone has obtained a lease or verify isolation from a second machine.
+
+- **Monitor or capture failed**. Check `journalctl -u pint` and verify eth0 exists.
+- **Hotspot or DHCP failed**. Check `journalctl -u pint-hotspot` and confirm the WLAN country is configured.
+- **Web socket or proxy failed**. Check `systemctl status pint-web.socket pint-web.service`. The proxy may be idle before the first request.
+- **Display failed**. Follow the [kiosk checks](kiosk.md#if-the-display-stays-blank).
+
 ## The Mac cannot connect
 
 Check the Pi has finished its first boot, Ethernet has a DHCP lease and SSH was enabled in Imager. Use the wired address from the router instead of relying on `pint.local`. For example, run `./setup.command reece@192.168.1.20` from the extracted folder. If executable permissions were lost in transit, use `bash setup.command`. A freshly imaged card has new SSH host keys. Verify that you are connecting to the intended Pi before accepting a changed key.

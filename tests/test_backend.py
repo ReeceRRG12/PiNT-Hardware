@@ -197,6 +197,80 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.monitor.dhcp["options"], [])
         self.assertIsNone(self.monitor.interface["rx_bps"])
 
+    def test_session_uses_deltas_and_resets_on_fast_replug(self):
+        monitor = app.Monitor(active=False)
+        start = time.monotonic() - 3
+        first = dict(link(now=start), tx_bytes_total=55, rx_errors_total=68, tx_errors_total=1,
+                     rx_dropped_total=9, tx_dropped_total=0)
+        second = dict(first, sample_time=start + 3, rx_bytes_total=400, tx_bytes_total=205,
+                      rx_errors_total=69, tx_dropped_total=3)
+        monitor.update_link(first)
+        monitor.update_link(second)
+        with patch("time.monotonic", return_value=start + 3.5):
+            reading = monitor.snapshot()
+        self.assertEqual(reading["session"], {
+            "age_seconds": 3, "rx_errors": 1, "tx_errors": 0, "rx_dropped": 0, "tx_dropped": 3,
+            "samples": [{"rx_bps": 800, "tx_bps": 400}],
+        })
+        self.assertEqual(reading["interface"]["rx_errors_total"], 69)
+        monitor.update_link(dict(second, carrier_changes=3))
+        new = monitor.snapshot()
+        self.assertNotEqual(reading["health"]["generation"], new["health"]["generation"])
+        self.assertEqual(new["session"]["rx_errors"], 0)
+        self.assertEqual(new["session"]["samples"], [])
+        self.assertEqual(reading["session"]["tx_dropped"], 3)
+
+    def test_unplugged_or_unknown_has_no_session(self):
+        for state in ("down", "unknown"):
+            self.monitor.update_link(dict(link(state), tx_errors_total=9))
+            session = self.monitor.snapshot()["session"]
+            self.assertIsNone(session["age_seconds"])
+            for key in network.LinkSession.COUNTERS:
+                self.assertIsNone(session[key])
+            self.assertEqual(session["samples"], [])
+
+    def test_counter_reset_or_missing_baseline_does_not_claim_zero(self):
+        monitor = app.Monitor(active=False)
+        monitor.update_link(dict(link(), rx_errors_total=42, tx_errors_total=None))
+        monitor.update_link(dict(link(), rx_errors_total=51, tx_errors_total=8))
+        self.assertIsNone(monitor.snapshot()["session"]["tx_errors"])
+        # Even a drop to a value above the first sample indicates a reset.
+        monitor.update_link(dict(link(), rx_errors_total=50))
+        self.assertIsNone(monitor.snapshot()["session"]["rx_errors"])
+        monitor.update_link(dict(link(), rx_errors_total=60))
+        self.assertIsNone(monitor.snapshot()["session"]["rx_errors"])
+
+    def test_history_is_chronological_bounded_and_expires_on_stall(self):
+        monitor = app.Monitor(active=False)
+        for i in range(80):
+            monitor.update_link(link(now=i, rx=i * i))
+        with patch("time.monotonic", return_value=79):
+            rows = monitor.snapshot()["session"]["samples"]
+            self.assertEqual(len(rows), 60)
+            self.assertEqual(rows[0], {"rx_bps": (20**2 - 19**2) * 8, "tx_bps": None})
+            self.assertEqual(rows[-1], {"rx_bps": (79**2 - 78**2) * 8, "tx_bps": None})
+        with patch("time.monotonic", return_value=139):
+            self.assertEqual(monitor.snapshot()["session"]["samples"], [])
+
+    def test_snapshot_contains_the_legacy_api_payloads_for_one_session(self):
+        self.monitor.discovery.ingest("lldp", advertisement(vlan=21))
+        with patch("pint.network._nmcli", return_value=LEASE):
+            self.monitor.refresh_config()
+        with patch.object(app, "monitor", self.monitor), patch("time.time", return_value=1234), \
+                patch("time.monotonic", return_value=time.monotonic()):
+            client = app.app.test_client()
+            snapshot = client.get("/api/snapshot").json
+            for panel in ("health", "ip", "interface", "neighbours", "mdns", "dhcp"):
+                self.assertEqual(snapshot[panel], client.get("/api/" + panel).json)
+            self.assertEqual(snapshot["neighbours"][0]["vlan_id"], 21)
+            self.assertTrue(snapshot["dhcp"]["options"])
+            self.monitor.update_link(link("down"))
+            current = client.get("/api/snapshot").json
+            self.assertEqual(current["neighbours"], [])
+            self.assertEqual(current["dhcp"]["status"], "no-link")
+            self.assertEqual(current["ip"]["ip"], "Unknown")
+            self.assertEqual(current["health"]["link"], "down")
+
     def test_passive_mode_and_no_link_never_start_probes(self):
         with patch("pint.dhcp.probe") as probe, patch("pint.network.query_mdns") as query:
             with patch("pint.network._nmcli", return_value=LEASE):
@@ -281,7 +355,7 @@ class MonitorTests(unittest.TestCase):
             response = client.get("/")
             self.assertEqual(response.status_code, 200)
             self.assertIn("script-src 'self'", response.headers["Content-Security-Policy"])
-            for resource in ("health", "neighbours", "mdns", "ip", "interface", "dhcp"):
+            for resource in ("health", "neighbours", "mdns", "ip", "interface", "dhcp", "snapshot"):
                 response = client.get("/api/" + resource)
                 self.assertEqual(response.status_code, 200)
                 self.assertTrue(response.is_json)

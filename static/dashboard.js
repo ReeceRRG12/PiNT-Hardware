@@ -1,7 +1,7 @@
 'use strict';
 
 const byId = id => document.getElementById(id);
-const panels = {ip: device, interface: linkHealth, neighbours, mdns, dhcp};
+const panels = {ip: overview, interface: linkHealth, neighbours, mdns, dhcp};
 let selected = 'ip';
 let snapshot = null;
 let pending = 'Loading…';
@@ -24,6 +24,104 @@ function field(label, value, colour = '') {
 
 const heading = title => element('h2', '', title);
 const message = text => element('p', 'message dim', text);
+function card(panel, title, css = '') {
+    const box = element('article', css);
+    if (title) box.append(heading(title));
+    panel.append(box);
+    return box;
+}
+function reading(label, value, colour = '') {
+    const item = element('div', '');
+    item.append(element('small', '', label), element('strong', colour, value ?? 'Unknown'));
+    return item;
+}
+
+function duration(seconds) {
+    if (!Number.isFinite(seconds)) return 'Unknown';
+    if (seconds < 60) return Math.floor(seconds) + 's';
+    if (seconds < 3600) return Math.floor(seconds / 60) + 'm ' + Math.floor(seconds % 60) + 's';
+    return Math.floor(seconds / 3600) + 'h ' + Math.floor(seconds / 60) % 60 + 'm';
+}
+
+function overview(panel, d, health) {
+    const summary = card(panel, '', 'summary');
+    const {neighbours, session, interface: iface} = snapshot;
+    const up = health.link === 'up';
+    const first = up && (neighbours?.find(n => n.protocol === 'LLDP') ?? neighbours?.[0]);
+    const head = element('div', 'card-head');
+    head.append(heading(first ? 'Switch port' : 'Ethernet · eth0'));
+    if (first) head.append(element('span', 'badge green', first.protocol));
+    summary.append(head);
+    if (first) {
+        summary.append(element('div', 'port green', first.port_id || 'Unknown port'),
+            element('div', 'switch-name', first.system_name || first.chassis_id));
+        if (neighbours.length > 1) {
+            summary.append(element('small', '', '+' + (neighbours.length - 1) + ' more in Switch'));
+        }
+    } else {
+        const listening = ['lldp', 'cdp'].some(key => health.listeners[key] === 'running');
+        const title = up ? 'Link up' : health.link === 'down' ? 'No link' : 'Link unknown';
+        summary.append(element('div', 'port', title), element('p', 'switch-name',
+            up ? (listening ? 'Waiting for a switch announcement' : 'No switch listeners available')
+               : 'Check the Ethernet connection.'));
+    }
+    const stats = element('div', 'readings');
+    stats.append(reading('VLAN', first?.vlan_id), reading('Link speed', speed(iface.speed_mbps)),
+        reading('Session', duration(session.age_seconds)));
+    summary.append(stats);
+    traffic(panel, iface, session);
+    device(card(panel, '', 'device'), d, health);
+    const listeners = card(panel, 'Diagnostics');
+    for (const [name, state] of Object.entries(health.listeners)) {
+        listeners.append(field(name === 'mdns' ? 'mDNS' : name.toUpperCase(), state, state === 'running' ? 'green' : 'amber'));
+    }
+    listeners.append(field('NetworkManager', health.network_manager === 'no-link' ? 'No link' : health.network_manager),
+        field('mDNS services', up ? snapshot.mdns?.length : null),
+        field('Discovery', health.active ? 'Active' : 'Passive'));
+    if (health.status === 'degraded') listeners.append(element('p', 'hint', 'Run pint-check over SSH for local diagnostics.'));
+}
+
+function speed(mbps) {
+    return mbps > 0 ? (mbps >= 1000 ? mbps / 1000 + ' Gbps' : mbps + ' Mbps') : null;
+}
+
+function traffic(panel, d, session) {
+    const box = card(panel, '', 'traffic');
+    const samples = session.samples;
+    const head = element('div', 'card-head');
+    head.append(heading('Traffic'), element('small', '', samples.length ? 'Last ' + samples.length + 's' : ''));
+    const values = element('div', 'readings');
+    values.append(reading('↓ RX', rate(d.rx_bps), 'green'), reading('↑ TX', rate(d.tx_bps), 'blue'));
+    box.append(head, values);
+    if (samples.length < 2 || !samples.some(s => Number.isFinite(s.rx_bps) || Number.isFinite(s.tx_bps))) {
+        box.append(element('p', 'hint', snapshot.health.link === 'up' ? 'Waiting for rate samples…' : 'Waiting for Ethernet.'));
+        return;
+    }
+    const svg = tag => document.createElementNS('http://www.w3.org/2000/svg', tag);
+    const chart = svg('svg');
+    chart.setAttribute('class', 'graph');
+    chart.setAttribute('viewBox', '0 0 360 96');
+    chart.setAttribute('preserveAspectRatio', 'none');
+    chart.setAttribute('role', 'img');
+    const peak = Math.max(0, ...samples.flatMap(s => [s.rx_bps ?? 0, s.tx_bps ?? 0]));
+    chart.setAttribute('aria-label', 'Receive and transmit rates. Peak ' + rate(peak));
+    for (const [key, colour] of [['rx_bps', 'green'], ['tx_bps', 'blue']]) {
+        const path = svg('path');
+        let move = true;
+        let points = '';
+        samples.forEach((sample, i) => {
+            if (!Number.isFinite(sample[key])) { move = true; return; }
+            const x = (i * 360 / (samples.length - 1)).toFixed(1);
+            const y = (94 - sample[key] / Math.max(1, peak) * 90).toFixed(1);
+            points += (move ? 'M' : 'L') + x + ' ' + y;
+            move = false;
+        });
+        path.setAttribute('class', colour);
+        path.setAttribute('d', points);
+        chart.append(path);
+    }
+    box.append(chart, element('small', '', 'Peak ' + rate(peak)));
+}
 
 function device(panel, d, health) {
     panel.append(heading('This device · eth0'), field('Hostname', d.hostname),
@@ -45,16 +143,22 @@ function rate(bps) {
 }
 
 function linkHealth(panel, d, health) {
-    panel.append(heading('Link health · eth0'), field('Link', health.link),
-        field('Speed', d.speed_mbps > 0 ? d.speed_mbps + ' Mbps' : null),
-        field('Duplex', d.duplex), field('RX rate', rate(d.rx_bps)), field('TX rate', rate(d.tx_bps)));
-    panel.append(heading('Interface totals'));
-    for (const key of ['errors', 'dropped', 'packets']) {
-        for (const dir of ['rx', 'tx']) {
-            const total = d[dir + '_' + key + '_total'];
-            const colour = key === 'packets' ? '' : total === 0 ? 'green' : 'amber';
-            panel.append(field(dir.toUpperCase() + ' ' + key, total?.toLocaleString('en-GB'), colour));
+    const {session} = snapshot;
+    traffic(panel, d, session);
+    const link = card(panel, 'Link health · eth0');
+    link.append(field('Link', health.link), field('Speed', speed(d.speed_mbps)),
+        field('Duplex', d.duplex), field('Session', duration(session.age_seconds)));
+    for (const current of [true, false]) {
+        const box = card(panel, current ? 'This connection' : 'Interface totals');
+        for (const key of (current ? ['errors', 'dropped'] : ['errors', 'dropped', 'packets'])) {
+            for (const dir of ['rx', 'tx']) {
+                const name = dir + '_' + key;
+                const count = current ? session[name] : d[name + '_total'];
+                const colour = key === 'packets' ? '' : count === 0 ? 'green' : 'amber';
+                box.append(field(dir.toUpperCase() + ' ' + key, count?.toLocaleString('en-GB'), colour));
+            }
         }
+        if (current) box.append(element('p', 'hint', 'Starts again when the cable moves or PiNT restarts.'));
     }
 }
 
@@ -73,7 +177,7 @@ function neighbours(panel, records, health) {
                                           : 'No active neighbour listeners.'));
         return;
     }
-    panel.append(heading(records.length + (records.length === 1 ? ' neighbour' : ' neighbours')));
+
     for (const n of records) {
         const card = element('article', 'neighbour');
         const title = element('h3', 'neighbour-title');
@@ -97,6 +201,7 @@ function mdns(panel, services, health) {
                                                                 : 'mDNS listener unavailable.'));
         return;
     }
+    panel = card(panel, '', 'wide');
     panel.append(heading(services.length + (services.length === 1 ? ' service' : ' services')));
     const known = d => Boolean(d.ip && d.ip !== 'Unknown');
     services.sort((a, b) => known(b) - known(a) || (a.friendly || '').localeCompare(b.friendly || ''));
@@ -112,6 +217,7 @@ function mdns(panel, services, health) {
 }
 
 function dhcp(panel, d, health) {
+    panel = card(panel, '', 'wide');
     const notices = {
         'no-link': 'Waiting for Ethernet.',
         waiting: 'Waiting to query DHCP…',
@@ -167,9 +273,10 @@ function status(health) {
     const notice = faults.join(' · ') ||
         (health?.status === 'degraded' ? 'PiNT service degraded' : health?.status === 'starting' ? 'Starting…' : '');
     if (byId('notice').textContent !== notice) byId('notice').textContent = notice;
-    for (const [key, label] of [['neighbours', 'L2'], ['mdns', 'mDNS']]) {
+    byId('version').textContent = health ? 'v' + health.version : '';
+    for (const key of ['neighbours', 'mdns']) {
         const count = health?.link === 'up' && snapshot?.[key]?.length;
-        byId('tab-' + key).textContent = count ? label + '(' + (count > 99 ? '99+' : count) + ')' : label;
+        byId('count-' + key).textContent = count ? (count > 99 ? '99+' : String(count)) : '';
     }
 }
 
@@ -189,25 +296,16 @@ async function refresh() {
     const request = new AbortController();
     const timeout = setTimeout(() => request.abort(), 4500);
     try {
-        // Never combine observations from opposite sides of a cable change.
-        const before = await read('health', request.signal);
-        const next = {};
-        if (before) {
-            await Promise.all(Object.keys(panels).map(async name => {
-                next[name] = await read(name, request.signal);
-            }));
-        }
-        const after = before && await read('health', request.signal);
-        if (!after) {
+        // The server builds all panels under one lock for a single cable session.
+        const next = await read('snapshot', request.signal);
+        if (!next?.health || !next.session) {
             snapshot = null;
             pending = 'PiNT unreachable. Retrying…';
-        } else if (before.generation !== after.generation || before.link !== after.link) {
-            snapshot = null;
-            pending = 'Ethernet changed. Refreshing…';
         } else {
-            snapshot = {...next, health: after};
+            if (next.health.generation !== snapshot?.health.generation) byId('content').scrollTop = 0;
+            snapshot = next;
         }
-        status(after);
+        status(snapshot?.health);
         draw();
     } finally {
         clearTimeout(timeout);
@@ -233,4 +331,4 @@ tickClock();
 setInterval(tickClock, 1000);
 byId('refresh').addEventListener('click', refresh);
 refresh();
-setInterval(refresh, 5000);
+setInterval(refresh, 3000);

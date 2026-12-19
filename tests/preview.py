@@ -1,7 +1,9 @@
 """Local preview data for checking the real dashboard without opening any capture sockets."""
 
+from math import sin
 from pathlib import Path
 import sys
+import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -9,25 +11,53 @@ from waitress import serve
 from scapy.layers.dns import DNSRR, DNSRRSRV
 
 import app
-from test_backend import advertisement, dns, link
+from test_backend import dns, link, tlv, uint16
 
 
 def preview():
     monitor = app.Monitor(active=False)
-    monitor.update_link(link())
+    # Simulate the normal one-second sampler without a background thread.
+    start = int(time.monotonic()) - 60
+    last = start - 1
+    received, sent = 6_694_120, 542_880
+    lock = threading.Lock()
+
+    def advance():
+        nonlocal last, received, sent
+        with lock:
+            now = int(time.monotonic())
+            for stamp in range(max(last + 1, now - 60), now + 1):
+                tick = stamp - start
+                received += int(151000 + 57000 * sin(tick / 4) + 87000 * (tick % 13 < 3))
+                sent += int(17500 + 8800 * sin(tick / 2) + 42000 * (tick % 17 == 8))
+                monitor.update_link({
+                    **link(rx=received, now=stamp), "tx_bytes_total": sent,
+                    "speed_mbps": 1000, "duplex": "full",
+                    "rx_packets_total": received // 1150, "tx_packets_total": sent // 780,
+                    "rx_errors_total": 0, "tx_errors_total": 0,
+                    "rx_dropped_total": 12, "tx_dropped_total": 0,
+                })
+            last = now
+
+    advance()
     monitor.listeners = dict.fromkeys(app.FILTERS, "running")
     monitor.config_status = "ok"
     monitor.ip.update(hostname="pint-demo", mac="02:00:00:00:00:01",
                       ip="192.0.2.14", subnet="255.255.255.0", gateway="192.0.2.1",
                       dns=["192.0.2.8", "192.0.2.9"], dhcp_enabled=True, dhcp_server="192.0.2.1")
-    monitor.interface.update(speed_mbps=1000, duplex="full", rx_bps=1234000, tx_bps=93400,
-                             rx_packets_total=5319, tx_packets_total=892,
-                             rx_dropped_total=0, tx_dropped_total=0, rx_errors_total=0, tx_errors_total=0)
     monitor.dhcp = app._result("passive", app.dhcp.lease_options({
         "subnet_mask": "255.255.255.0", "routers": "192.0.2.1",
         "domain_name_servers": "192.0.2.8 192.0.2.9", "dhcp_lease_time": "3600",
     }), time.time())
-    monitor.discovery.ingest("lldp", advertisement(b"\x07Studio-SW01", b"Gi1/0/24", 21, 65535))
+    switch = (
+        b"\0" * 12 + b"\x88\xcc"
+        + tlv(1, b"\x04\x02\x00\x00\x00\x00\x02") + tlv(2, b"\x05Gi1/0/24")
+        + tlv(3, uint16(65535)) + tlv(4, b"Studio A / Patch 24")
+        + tlv(5, b"Studio-SW01") + tlv(6, b"24-port Gigabit PoE+ switch")
+        + tlv(8, b"\x05\x01\xc0\x00\x02\x02\x02\x00\x00\x00\x18\x00")
+        + tlv(127, b"\x00\x80\xc2\x01" + uint16(21)) + tlv(0, b"")
+    )
+    monitor.discovery.ingest("lldp", switch)
     service = "Studio Printer._ipp._tcp.local."
     monitor.discovery.ingest("mdns", dns(
         DNSRR(rrname="_ipp._tcp.local.", type="PTR", rdata=service, ttl=3600),
@@ -35,9 +65,7 @@ def preview():
                DNSRR(rrname="printer.local.", rdata="192.0.2.22", ttl=3600)]))
     app.monitor = monitor
 
-    @app.app.before_request
-    def preview_clock():
-        monitor.previous["sample_time"] = time.monotonic()
+    app.app.before_request(advance)
 
     return app.app
 

@@ -21,7 +21,7 @@ class InstallerTests(unittest.TestCase):
         self.root = Path(work.name).resolve()
         locations = dict(PREFIX="opt/pint", PROFILE="etc/nm/pint-hotspot.nmconnection",
                          ENV="etc/pint/pint.env", SYSTEMD="etc/systemd/system",
-                         BACKUPS="var/backups/pint")
+                         BACKUPS="var/backups/pint", CHECK="usr/local/bin/pint-check")
         for name, item in locations.items():
             self.override(name, self.root / item)
         self.run = self.override("run", Mock())
@@ -36,7 +36,7 @@ class InstallerTests(unittest.TestCase):
 
     def test_staged_release_is_complete_before_switch(self):
         build = setup.stage_release()
-        for name in ("app.py", "requirements.txt", "templates/index.html", "pint/dhcp.py",
+        for name in ("app.py", "requirements.txt", "templates/index.html", "pint/VERSION", "pint/dhcp.py",
                      "pint/network.py", "pint/discovery.py", "static/dashboard.js", "static/dashboard.css"):
             self.assertEqual((build / name).read_bytes(), (setup.SOURCE / name).read_bytes())
             self.assertEqual((build / name).stat().st_mode & 0o777, 0o644)
@@ -61,6 +61,7 @@ class InstallerTests(unittest.TestCase):
         first = setup.stage_release()
         setup.activate(first, initial)
         self.assertEqual(setup.PROFILE.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(setup.CHECK.stat().st_mode & 0o777, 0o755)
         self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=0\n")
         self.assertEqual(setup.render_config(False), (initial, secret))
         second = setup.stage_release()
@@ -96,6 +97,17 @@ class InstallerTests(unittest.TestCase):
         for path, (content, _) in initial.items():
             self.assertEqual(path.read_text(), content)
         self.assertEqual(self.ready.call_count, 3)
+
+    def test_upgrade_rollback_checks_the_previous_version(self):
+        old = setup.PREFIX / "releases/v0.4-original"
+        old.mkdir(parents=True)
+        setup.point_to(old)
+        self.ready.side_effect = [RuntimeError("bad update"), None]
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, "bad update"):
+            setup.activate(setup.stage_release(), setup.render_config(False)[0])
+        self.assertEqual((setup.PREFIX / "current").resolve(), old)
+        self.ready.assert_called_with("0.4")
+        self.assertFalse(setup.CHECK.exists())
 
     def test_route_conflict_is_detected_before_wifi_changes(self):
         setup.check_routes([{"dst": "default"}, {"dst": "192.168.50.0/24", "dev": "wlan0"}])
@@ -194,7 +206,7 @@ class ReadinessTests(unittest.TestCase):
     @patch.object(setup, "build_opener")
     def test_a_live_http_server_is_not_enough(self, opener, sleep):
         stats = {"listeners": dict.fromkeys(("lldp", "cdp", "mdns"), "running"),
-                 "version": "0.4", "link": "down", "status": "ok"}
+                 "version": setup.VERSION, "link": "down", "status": "ok"}
         incomplete = {**stats, "listeners": {"lldp": "running"}}
         opener.return_value.open.side_effect = [
             OSError(), io.BytesIO(json.dumps(incomplete).encode()),
@@ -238,7 +250,7 @@ fi
         self.assertIn("bash install.sh --kiosk --passive", launch)
         with tarfile.open(self.path / "archive.tgz") as archive:
             names = archive.getnames()
-        for name in ("installer/install.py", "install.sh", "config/pint.service",
+        for name in ("installer/install.py", "installer/check.py", "pint/VERSION", "install.sh", "config/pint.service",
                      "kiosk/install.sh", "app.py", "static/dashboard.js",
                      "templates/index.html", "pint/discovery.py", "requirements.txt"):
             self.assertIn(name, names)

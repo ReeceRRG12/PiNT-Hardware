@@ -1,6 +1,6 @@
 """Read only eth0 data. Never substitute a different interface's default route or DNS."""
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from ipaddress import IPv4Interface
 import os
 from pathlib import Path
@@ -55,6 +55,49 @@ def rates(current, previous):
                 rate = round((value - before) * factor / elapsed, None if name == "bps" else 4)
             result[f"{side}_{name}"] = rate
     return result
+
+
+class LinkSession:
+    """History since the first sample on this link, owned by the monitor lock."""
+
+    COUNTERS = ("rx_errors", "tx_errors", "rx_dropped", "tx_dropped")
+    WINDOW = 60
+
+    def __init__(self):
+        self.started = None
+        self.baseline = {}
+        self.last_valid = {}
+        self.changes = dict.fromkeys(self.COUNTERS)
+        self.history = deque(maxlen=self.WINDOW)
+
+    def observe(self, stamp, interface):
+        # The first sample establishes a baseline. It contains no rate interval.
+        if self.started is None:
+            self.started = stamp
+            self.baseline = {key: interface.get(key + "_total") for key in self.COUNTERS}
+        else:
+            self.history.append((stamp, interface["rx_bps"], interface["tx_bps"]))
+
+        for key in self.COUNTERS:
+            value = interface.get(key + "_total")
+            if value is not None:
+                # A counter reset loses part of the session. Do not report a
+                # negative delta or silently claim zero errors after a reset.
+                if value < self.last_valid.get(key, 0):
+                    self.baseline[key] = None
+                self.last_valid[key] = value
+            first = self.baseline[key]
+            self.changes[key] = value - first if value is not None and first is not None else None
+
+    def report(self, now):
+        return {
+            "age_seconds": None if self.started is None else max(0, int(now - self.started)),
+            **self.changes,
+            "samples": [
+                {"rx_bps": rx, "tx_bps": tx}
+                for stamp, rx, tx in self.history if now - stamp < self.WINDOW
+            ],
+        }
 
 
 def empty_config():

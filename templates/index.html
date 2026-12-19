@@ -2,33 +2,50 @@
 <html lang="en-GB">
 <head>
     <meta charset="utf-8">
-    <title>PiNT</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>PiNT · Network tester</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <link rel="stylesheet" href="/static/dashboard.css">
     <script defer src="/static/dashboard.js"></script>
 </head>
 <body>
     <header>
-        <h1>Pi<span>NT</span></h1>
-        <span id="link" role="status">Checking</span>
+        <div class="brand">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6" fill="currentColor" stroke="none"/><path d="M6 7h16v11h-5v3h-6v-3H6ZM10 7v4m4-4v4m4-4v4" stroke="#06231e"/></svg>
+            <h1>PiNT</h1>
+            <span id="version"></span>
+        </div>
+        <div id="link" role="status">Checking</div>
         <span id="mode"></span>
         <button id="refresh" type="button" aria-label="Refresh readings" title="Refresh readings">
             <span id="clock"></span>
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M21 3v6h-6M21 9a9 9 0 1 0 0 6"/>
-            </svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3v6h-6M20.5 9a9 9 0 1 0 .2 5"/></svg>
         </button>
     </header>
     <nav aria-label="Dashboard">
-        <button id="tab-ip" aria-controls="ip" aria-pressed="true">DEVICE</button>
-        <button id="tab-interface" aria-controls="interface" aria-pressed="false">IFACE</button>
-        <button id="tab-neighbours" aria-controls="neighbours" aria-pressed="false">L2</button>
-        <button id="tab-mdns" aria-controls="mdns" aria-pressed="false">mDNS</button>
-        <button id="tab-dhcp" aria-controls="dhcp" aria-pressed="false">DHCP</button>
+        <button id="tab-ip" aria-controls="ip" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="8" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/></svg>
+            Overview
+        </button>
+        <button id="tab-interface" aria-controls="interface" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>
+            Link
+        </button>
+        <button id="tab-neighbours" aria-controls="neighbours" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10v4m4-4v4m4-4v4m4-4v4"/></svg>
+            Switch <span id="count-neighbours" class="count"></span>
+        </button>
+        <button id="tab-mdns" aria-controls="mdns" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg>
+            mDNS <span id="count-mdns" class="count"></span>
+        </button>
+        <button id="tab-dhcp" aria-controls="dhcp" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="7" rx="2"/><rect x="4" y="14" width="16" height="7" rx="2"/><path d="M8 6.5h1M8 17.5h1"/></svg>
+            DHCP
+        </button>
     </nav>
     <div id="notice" role="status"></div>
     <main id="content">
-        <section id="ip" aria-labelledby="tab-ip">Loading…</section>
+        <section id="ip" aria-labelledby="tab-ip">Reading the current port…</section>
         <section id="interface" aria-labelledby="tab-interface" hidden></section>
         <section id="neighbours" aria-labelledby="tab-neighbours" hidden></section>
         <section id="mdns" aria-labelledby="tab-mdns" hidden></section>

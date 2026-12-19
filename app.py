@@ -34,6 +34,7 @@ class Monitor:
         self.link = "unknown"
         self.previous = None
         self.interface = {"link": "unknown"}
+        self.session = network.LinkSession()
         self.ip = network.empty_config()
         self.discovery = Discovery()
         self.dhcp = _result("waiting" if active else "passive")
@@ -48,6 +49,7 @@ class Monitor:
                 self.generation += 1
                 self.link = sample["link"]
                 self.previous = None
+                self.session = network.LinkSession()
                 self.ip = network.empty_config()
                 self.discovery = Discovery()
                 self.config_status = "starting" if self.link == "up" else "no-link"
@@ -58,6 +60,8 @@ class Monitor:
 
             self.interface = {**sample, **network.rates(sample, self.previous)}
             self.interface.pop("sample_time")
+            if self.link == "up":
+                self.session.observe(sample["sample_time"], self.interface)
             self.previous = sample
 
     def refresh_config(self):
@@ -144,21 +148,38 @@ class Monitor:
             with self.lock:
                 self.listeners[kind] = "error"
 
+    def _health_locked(self, now):
+        states = set(self.listeners.values()) | {self.config_status}
+        if ("error" in states or (self.previous and self.link == "unknown")
+                or (self.previous and now - self.previous["sample_time"] > 5)):
+            status = "degraded"
+        elif "starting" in states:
+            status = "starting"
+        else:
+            status = "ok"
+        return {
+            "status": status, "version": VERSION, "link": self.link,
+            "active": self.active, "listeners": dict(self.listeners),
+            "generation": self.generation, "now": time.time(),
+            "network_manager": self.config_status,
+        }
+
     def health(self):
         with self.lock:
-            states = set(self.listeners.values()) | {self.config_status}
-            if ("error" in states or (self.previous and self.link == "unknown")
-                    or (self.previous and time.monotonic() - self.previous["sample_time"] > 5)):
-                status = "degraded"
-            elif "starting" in states:
-                status = "starting"
-            else:
-                status = "ok"
+            return self._health_locked(time.monotonic())
+
+    def snapshot(self):
+        """Read every panel from the same cable session, then serialise outside the lock."""
+        with self.lock:
+            now = time.monotonic()
             return {
-                "status": status, "version": VERSION, "link": self.link,
-                "active": self.active, "listeners": dict(self.listeners),
-                "generation": self.generation, "now": time.time(),
-                "network_manager": self.config_status,
+                "health": self._health_locked(now),
+                "session": self.session.report(now),
+                "interface": self.interface,
+                "ip": self.ip,
+                "neighbours": self.discovery.list_neighbours(),
+                "mdns": self.discovery.list_services(),
+                "dhcp": self.dhcp,
             }
 
     def start(self):
@@ -206,6 +227,11 @@ def index():
 @app.get("/api/health")
 def api_health():
     return jsonify(monitor.health())
+
+
+@app.get("/api/snapshot")
+def api_snapshot():
+    return jsonify(monitor.snapshot())
 
 
 @app.get("/api/neighbours")
