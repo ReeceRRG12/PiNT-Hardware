@@ -52,6 +52,28 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual((setup.PREFIX / "current").resolve(), old)
         self.assertEqual(list(old.parent.iterdir()), [old])
 
+    def test_new_password_uses_three_lowercase_groups_with_single_spaces(self):
+        with patch.object(setup.secrets, "choice", side_effect=lambda pool: pool[0]) as choice:
+            files, password = setup.render_config(False)
+        self.assertEqual(choice.call_count, 15)
+        self.assertEqual(password, "babab babab babab")
+        self.assertIn("psk=" + password, files[setup.PROFILE][0].splitlines())
+        self.assertEqual(files[setup.PROFILE][1], 0o600)
+
+    def test_existing_mixed_case_password_is_not_rotated(self):
+        previous = "aB_12Z-34Wyx9fLP2Z-n"
+        setup.atomic_write(setup.PROFILE, f"[wifi-security]\npsk={previous}\n", 0o600)
+        with patch.object(setup, "hotspot_password", side_effect=AssertionError):
+            files, password = setup.render_config(False)
+        self.assertEqual(password, previous)
+        self.assertIn("psk=" + previous, files[setup.PROFILE][0].splitlines())
+
+    def test_invalid_spacing_does_not_silently_replace_a_password(self):
+        for value in ("extra  space heree", " extra space heree", "extra space heree "):
+            setup.atomic_write(setup.PROFILE, f"psk={value}\n", 0o600)
+            with self.assertRaisesRegex(ValueError, "Unexpected hotspot password"):
+                setup.render_config(False)
+
     def test_rerun_preserves_credentials_and_limits_release_history(self):
         initial, secret = setup.render_config(False)
         self.assertGreaterEqual(len(secret), 16)

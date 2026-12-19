@@ -6,7 +6,7 @@ The project includes an offline test suite, a simulated dashboard, a release ins
 
 ## Off-device checks on 19 December 2026
 
-The development machine resolved the full ARM64 wheel set for Python 3.11 and 3.13. Local Chrome exercised all five tabs at 320×480, 390×844, 1024×760 and 1180×940 with simulated data. The [test commands](../CONTRIBUTING.md) cover packet parsing, link changes, the SSH bundle, simulated install and rollback, and the kiosk launcher. These checks use mocked OS services. The v0.4 code and installers passed the [hosted Linux configuration and Python checks](https://github.com/ReeceRRG12/PiNT-Hardware/actions/runs/50438588424) on main after a workflow syntax correction. The v0.4 tag is unchanged. The v0.5 build passed 65 Python tests on both 3.11 and 3.13, five Node tests and ShellCheck. Coverage includes a simulated rollback to a v0.4 installation. [Three v0.6 ideas](roadmap.md) are proposals only.
+The development machine resolved the full ARM64 wheel set for Python 3.11 and 3.13. Local Chrome exercised all five tabs at 320×480, 390×844, 1024×760 and 1180×940 with simulated data. The [test commands](../CONTRIBUTING.md) cover packet parsing, link changes, the SSH bundle, simulated install and rollback, and the kiosk launcher. These checks use mocked OS services. The v0.4 code and installers passed the [hosted Linux configuration and Python checks](https://github.com/ReeceRRG12/PiNT-Hardware/actions/runs/50438588424) on main after a workflow syntax correction. The v0.4 tag is unchanged. The v0.5 build passed 68 Python tests on both 3.11 and 3.13, five Node tests and ShellCheck. Coverage includes a simulated rollback to a v0.4 installation. [Three v0.6 ideas](roadmap.md) are proposals only.
 
 ## Existing card test on 19 December 2026
 
@@ -16,7 +16,9 @@ The isolated build initially missed the wired address because NetworkManager did
 
 The Pi passed the offline suite before the switch. A one-off conversion verified the old files, saved a root-only backup under `/var/backups/pint/legacy-*` and used the v0.5 installer to stage and activate the app from local ARM64 wheels. The old PiNT app, hotspot configuration, kiosk startup and console autologin were removed. The Ethernet service, SSH and Docker stayed up. No reboot was performed. This conversion is specific to the bench card. Test the one-command installer independently on a spare fresh card.
 
-The installed files matched the tested app. All 14 local checks passed as a normal user. The dashboard reported passive mode, a gigabit full-duplex link, a growing traffic history, ten lease options and two DNS addresses. Chrome rendered all five tabs from the Pi's HTTP responses at 320×480, 390×844 and 1180×940 via SSH. That browser test bypassed the Wi-Fi access point and proxy.
+The installed files matched the tested app. All 14 local checks passed as a normal user. The dashboard reported passive mode, a gigabit full-duplex link, a growing traffic history, ten lease options and two DNS addresses. Chrome rendered all five tabs from the Pi's HTTP responses at 320×480, 390×844 and 1180×940 via SSH. The separate phone test covered the Wi-Fi access point and proxy.
+
+After the phone test, new installs switched to three lowercase groups separated by spaces. All 22 installer tests passed on the Pi. Its offline NetworkManager parser and the updater preserved all 12 temporary test passwords including the spaces. The live password stayed unchanged. Verify phone entry of the new format on the next fresh-card test.
 
 ## Hardware checks
 
@@ -24,7 +26,7 @@ The installed files matched the tested app. All 14 local checks passed as a norm
 | --- | --- | --- |
 | Fresh card | [Setup](../README.md#fresh-sd-card-to-dashboard) succeeds with an arbitrary non-admin username and no manual file edits | Pending |
 | SSH diagnostics | Run `pint-check` as the normal user and confirm each available check passes | Passed on the existing card, 14 of 14 |
-| Management | Phone gets a 192.168.50.x lease from PiNT and loads all five tabs using the numeric address | Pending |
+| Management | Phone gets a 192.168.50.x lease from PiNT and loads all five tabs using the numeric address | Passed. Client in Wi-Fi address pool, proxy connected and tester confirmed all five tabs worked on the phone |
 | Ethernet isolation | A second machine on the wired setup LAN cannot open the Pi's wired address on TCP 5000. No PiNT DHCP offers on Ethernet and no Wi-Fi forwarding to the wired LAN | Wired HTTP timed out from the Mac while SSH remained available. DHCP and forwarding behaviour on the wire pending |
 | Unplugged boot | Power off cleanly, disconnect Ethernet and boot. Wi-Fi and the dashboard recover without a login. Link shows down, with no old neighbours or lease | Pending |
 | Port A | Compare IP, gateway, DNS, DHCP server, LLDP/CDP port, VLAN and management address against a known port and its switch configuration | Pending |

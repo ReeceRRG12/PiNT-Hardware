@@ -140,15 +140,24 @@ def wifi_country():
     run("nmcli", "radio", "wifi", "on")
 
 
+def hotspot_password():
+    """Three pronounceable groups that only need the lower-case phone keyboard."""
+    consonants, vowels = "bdfghjkmnprstvwz", "aeiou"
+    pattern = (consonants, vowels, consonants, vowels, consonants)
+    return " ".join("".join(secrets.choice(pool) for pool in pattern) for _ in range(3))
+
+
 def render_config(active):
     # Preserve the generated secret across updates. It never appears on a command line.
     if PROFILE.exists():
-        match = re.search(r"^psk=([A-Za-z0-9_-]{16,63})$", PROFILE.read_text(), re.MULTILINE)
+        # Keep earlier mixed-case credentials as well as the space-separated format.
+        match = re.search(r"^psk=([A-Za-z0-9_-]{16,63}|[a-z]{5}(?: [a-z]{5}){2})$",
+                          PROFILE.read_text(), re.MULTILINE)
         if not match:
             raise ValueError(f"Unexpected hotspot password format in {PROFILE}. Check before updating.")
         password = match[1]
     else:
-        password = secrets.token_urlsafe(15)
+        password = hotspot_password()
     profile = (CONFIG / "hotspot.nmconnection").read_text().replace("@PASSWORD@", password)
     files = {
         PROFILE: (profile, 0o600),

@@ -13,7 +13,9 @@ Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power
 3. Connect Ethernet to an internet-connected setup network with DHCP, power on and allow the first boot to finish. Your computer must be able to reach the Pi. Use a setup network outside `192.168.50.0/24`. The Pi needs access to the OS repositories and PyPI during setup.
 4. To install **this v0.5 test build**, run `./setup.command --headless` in the extracted project folder on your Mac or Linux computer. Enter the username you created, or `username@wired-IP` if name resolution fails. Verify the SSH host key on first connection. The launcher uses two SSH sessions.
 
-   For the optional MPI3501, use `./setup.command --kiosk` on Bookworm. See the [display guide](docs/kiosk.md). The installer prints the unique hotspot password on your terminal. Save it privately. Only the kiosk needs a reboot, which you can schedule at the prompt.
+   For the optional MPI3501, use `./setup.command --kiosk` on Bookworm. See the [display guide](docs/kiosk.md). Only the kiosk needs a reboot, which you can schedule at the prompt.
+
+   Keep the hotspot password shown in Terminal private. A new v0.5 installation generates three groups of five lowercase letters. Type one space between groups. Updates keep your existing password, even if it uses the older format.
 
 5. Join **PiNT** from your phone. Stay connected if it warns that the network has no internet. Open **[http://192.168.50.1:5000](http://192.168.50.1:5000)**. This address works without name resolution. Disconnect the setup Ethernet cable and the dashboard should stay available.
 
