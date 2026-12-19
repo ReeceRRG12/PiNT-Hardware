@@ -2,6 +2,7 @@
 
 from collections import defaultdict, deque
 from ipaddress import IPv4Interface
+import json
 import os
 from pathlib import Path
 import socket
@@ -108,12 +109,59 @@ def empty_config():
     }
 
 
-def _nmcli(*args):
+def _output(*args):
     return subprocess.check_output(
-        ["nmcli", "--terse", "--escape", "no", *args],
+        list(args),
         env={**os.environ, "LC_ALL": "C"}, text=True, errors="replace",
         stderr=subprocess.DEVNULL, timeout=3,
     )
+
+
+def _nmcli(*args):
+    return _output("nmcli", "--terse", "--escape", "no", *args)
+
+
+def _unmanaged(data):
+    """Read a separately managed eth0 without changing its connection or lease."""
+    devices = json.loads(_output("ip", "-j", "-4", "address", "show", "dev", IFACE))
+    current = next((addr for dev in devices if dev.get("ifname") == IFACE
+                    for addr in dev.get("addr_info", [])
+                    if addr.get("family") == "inet" and addr.get("scope") == "global"
+                    and not addr.get("deprecated") and not addr.get("tentative")), None)
+    if current is None:
+        return data, {}
+    address = IPv4Interface((current["local"], current["prefixlen"]))
+    data["ip"] = str(address.ip)
+    data["subnet"] = str(address.netmask)
+    if current.get("dynamic") is True:
+        data["dhcp_enabled"] = True
+
+    routes = json.loads(_output("ip", "-j", "-4", "route", "show", "default", "dev", IFACE))
+    # iproute2 omits the device name when a device filter was supplied.
+    route = min((r for r in routes if r.get("dev", IFACE) == IFACE and r.get("dst") == "default"),
+                key=lambda r: r.get("metric", 0), default={})
+    data["gateway"] = route.get("gateway", "Unknown")
+    try:
+        dump = _output("/sbin/dhcpcd", "-U", IFACE)
+    except (OSError, subprocess.SubprocessError):
+        # A restricted service account may not be allowed to read the lease.
+        return data, {}
+    lease = {}
+    for line in dump.splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.isidentifier():
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                value = value[1:-1]
+            lease[key] = value
+    # The last saved lease can belong to a previous port.
+    if lease.get("ip_address") != data["ip"]:
+        return data, {}
+    data["dhcp_enabled"] = True
+    data["dhcp_server"] = lease.get("dhcp_server_identifier", "Unknown")
+    data["dns"] = lease.get("domain_name_servers", "").split()
+    data["domain"] = lease.get("domain_name") or lease.get("domain_search") or "Unknown"
+    return data, lease
 
 
 def configuration():
@@ -138,8 +186,12 @@ def configuration():
         data["mac"] = fields["GENERAL.HWADDR"][0]
     # During activation NetworkManager can still report addresses for the
     # outgoing profile. Only an activated (100) profile owns a current lease.
-    if fields["GENERAL.STATE"] and fields["GENERAL.STATE"][0].split()[0] != "100":
-        return data, {}
+    if fields["GENERAL.STATE"]:
+        state = fields["GENERAL.STATE"][0].split()[0]
+        if state == "10":
+            return _unmanaged(data)
+        if state != "100":
+            return data, {}
     if fields["IP4.ADDRESS"]:
         address = IPv4Interface(fields["IP4.ADDRESS"][0])
         data["ip"] = str(address.ip)

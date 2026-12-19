@@ -121,7 +121,7 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wired"):
             setup.check_ssh("192.0.2.4")
 
-    def simulate_pi(self, os_name):
+    def simulate_pi(self, os_name, active_services=()):
         model = self.root / "proc/device-tree/model"
         model.parent.mkdir(parents=True, exist_ok=True)
         model.write_text("Raspberry Pi 4 Model B Rev 1.4\0")
@@ -142,10 +142,65 @@ class InstallerTests(unittest.TestCase):
 
         def command(*args, **kwargs):
             absent = args[0] == "getent" or args[:2] == ("nft", "list") or (
-                args[:2] == ("systemctl", "is-active") and args[-1] in ("hostapd", "dnsmasq", "eth0-dhcp"))
+                args[:2] == ("systemctl", "is-active") and args[-1] in ("hostapd", "dnsmasq", "eth0-dhcp")
+                and args[-1] not in active_services)
             return subprocess.CompletedProcess(args, int(absent), stdout="GB" if args[0] == "raspi-config" else "")
 
         self.run.side_effect = command
+
+    def test_marked_update_retains_unmanaged_wired_dhcp(self):
+        self.simulate_pi("bookworm", {"eth0-dhcp"})
+        release = setup.PREFIX / "releases/v0.5-existing"
+        release.mkdir(parents=True)
+        (release / ".pint-installed").touch()
+        setup.point_to(release)
+        setup.output.side_effect = ["arm64", "[]", "10 (unmanaged)"]
+        with redirect_stdout(io.StringIO()):
+            setup.install(setup.arguments(["--headless"]))
+        setup.output.assert_called_with("env", "LC_ALL=C", "nmcli", "-g", "GENERAL.STATE",
+                                        "device", "show", "eth0")
+        wired = [call.args for call in self.run.call_args_list if "eth0" in str(call.args)]
+        self.assertEqual(wired, [("systemctl", "is-active", "--quiet", "eth0-dhcp")])
+        self.assertNotEqual((setup.PREFIX / "current").resolve(), release)
+
+    def test_wired_dhcp_requires_completed_local_release_and_unmanaged_state(self):
+        self.simulate_pi("bookworm", {"eth0-dhcp"})
+        release = setup.PREFIX / "releases/v0.5-existing"
+        release.mkdir(parents=True)
+        outside = self.root / "elsewhere"
+        outside.mkdir()
+        (outside / ".pint-installed").touch()
+        marker = release / ".pint-installed"
+
+        def rejected(state="10 (unmanaged)"):
+            setup.output.side_effect = ["arm64", "[]", state]
+            with self.assertRaisesRegex(ValueError, "eth0-dhcp"):
+                setup.preflight(setup.arguments(["--headless"]))
+
+        rejected()  # Fresh card
+        setup.point_to(outside)
+        rejected()
+        setup.point_to(release)
+        rejected()  # Unmarked release
+        marker.symlink_to(outside / ".pint-installed")
+        rejected()
+        marker.unlink()
+        marker.touch()
+        for state in ("100 (connected)", "70 (connecting)", ""):
+            rejected(state)
+
+    def test_marked_update_still_rejects_other_network_services(self):
+        services = {"eth0-dhcp", "hostapd", "dnsmasq"}
+        self.simulate_pi("bookworm", services)
+        release = setup.PREFIX / "releases/v0.5-existing"
+        release.mkdir(parents=True)
+        (release / ".pint-installed").touch()
+        setup.point_to(release)
+        for service in ("hostapd", "dnsmasq"):
+            setup.output.side_effect = ["arm64", "[]"]
+            with self.assertRaisesRegex(ValueError, service):
+                setup.preflight(setup.arguments(["--headless"]))
+            services.remove(service)
 
     def test_clean_install_in_passive_mode(self):
         self.simulate_pi("bookworm")

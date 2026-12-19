@@ -75,6 +75,19 @@ def check_ssh(address):
         raise ValueError("Use SSH via the wired eth0 address. Setup takes control of wlan0.")
 
 
+def can_keep_wired_service():
+    """Only a previously completed PiNT install may retain separate eth0 DHCP."""
+    current = PREFIX / "current"
+    if not current.is_symlink():
+        return False
+    release = current.resolve()
+    marker = release / ".pint-installed"
+    if release.parent != PREFIX / "releases" or marker.is_symlink() or not marker.is_file():
+        return False
+    state = output("env", "LC_ALL=C", "nmcli", "-g", "GENERAL.STATE", "device", "show", "eth0")
+    return state in ("10", "10 (unmanaged)")
+
+
 def preflight(args):
     if os.geteuid() != 0 or platform.system() != "Linux":
         raise ValueError("Run bash install.sh on the Pi, or setup.command on your computer.")
@@ -94,6 +107,8 @@ def preflight(args):
     run("systemctl", "is-active", "--quiet", "NetworkManager.service")
     for service in ("hostapd", "dnsmasq", "eth0-dhcp"):
         if run("systemctl", "is-active", "--quiet", service, check=False).returncode == 0:
+            if service == "eth0-dhcp" and can_keep_wired_service():
+                continue
             raise ValueError(f"Found existing {service}. Use a new card to avoid changing your setup.")
     if not (PREFIX / "current").is_symlink() and any(path.exists() for path in
             (SYSTEMD / "pint.service", PROFILE, ENV, PREFIX / "current")):

@@ -1,6 +1,7 @@
 """Offline regression tests. No listener, HTTP server or diagnostic sends run here."""
 
 import socket
+import subprocess
 import time
 import unittest
 from unittest.mock import patch
@@ -25,6 +26,19 @@ IP4.DOMAIN[1]:bench.test
 DHCP4.OPTION[1]:dhcp_server_identifier = 192.0.2.5
 DHCP4.OPTION[2]:domain_name_servers = 192.0.2.8 192.0.2.9
 DHCP4.OPTION[3]:dhcp_lease_time = 3600
+"""
+UNMANAGED = LEASE.replace("100 (connected)", "10 (unmanaged)")
+WIRED_ADDRESS = """[{"ifname":"eth0","addr_info":[
+    {"family":"inet","local":"198.51.100.42","prefixlen":25,"scope":"global","dynamic":true}
+]}]"""
+WIRED_ROUTES = """[{"dst":"default","gateway":"198.51.100.1","metric":240},
+                   {"dst":"default","gateway":"198.51.100.2","metric":450},
+                   {"dst":"default","dev":"wlan0","gateway":"192.0.2.1","metric":50}]"""
+WIRED_LEASE = """ip_address='198.51.100.42'
+dhcp_server_identifier='198.51.100.3'
+domain_name_servers="198.51.100.4 198.51.100.5"
+domain_name='studio.test'
+dhcp_lease_time=3600
 """
 
 
@@ -163,6 +177,51 @@ class InterfaceTests(unittest.TestCase):
             data, lease = network.configuration()
         self.assertEqual(data["mac"], MAC)
         self.assertEqual(data["ip"], "Unknown")
+        self.assertEqual(lease, {})
+
+    @patch("pint.network._nmcli", return_value=UNMANAGED)
+    def test_unmanaged_wired_address_and_matching_lease(self, _nmcli):
+        with patch("pint.network._output", side_effect=[WIRED_ADDRESS, WIRED_ROUTES, WIRED_LEASE]) as read:
+            data, lease = network.configuration()
+        self.assertEqual([call.args for call in read.call_args_list], [
+            ("ip", "-j", "-4", "address", "show", "dev", "eth0"),
+            ("ip", "-j", "-4", "route", "show", "default", "dev", "eth0"),
+            ("/sbin/dhcpcd", "-U", "eth0"),
+        ])
+        self.assertEqual(data["mac"], MAC)
+        self.assertEqual(data["ip"], "198.51.100.42")
+        self.assertEqual(data["subnet"], "255.255.255.128")
+        self.assertEqual(data["gateway"], "198.51.100.1")
+        self.assertEqual(data["dns"], ["198.51.100.4", "198.51.100.5"])
+        self.assertEqual(data["domain"], "studio.test")
+        self.assertTrue(data["dhcp_enabled"])
+        self.assertEqual(data["dhcp_server"], "198.51.100.3")
+        self.assertEqual(lease["dhcp_lease_time"], "3600")
+
+    @patch("pint.network._nmcli", return_value=UNMANAGED)
+    def test_unmanaged_rejects_stale_or_unreadable_lease(self, _nmcli):
+        address = WIRED_ADDRESS.replace(',"dynamic":true', '')
+        for dump in (WIRED_LEASE.replace(".42", ".99"), PermissionError(),
+                     subprocess.CalledProcessError(1, "dhcpcd")):
+            with patch("pint.network._output", side_effect=[address, "[]", dump]):
+                data, lease = network.configuration()
+            self.assertIsNone(data["dhcp_enabled"])
+            self.assertEqual(data["gateway"], "Unknown")
+            self.assertEqual(data["ip"], "198.51.100.42")
+            self.assertEqual(data["dns"], [])
+            self.assertEqual(lease, {})
+        with patch("pint.network._output", side_effect=[WIRED_ADDRESS, WIRED_ROUTES, OSError()]):
+            data, lease = network.configuration()
+        self.assertTrue(data["dhcp_enabled"])
+        self.assertEqual(data["dhcp_server"], "Unknown")
+        self.assertEqual(lease, {})
+
+    @patch("pint.network._nmcli", return_value=UNMANAGED)
+    def test_unmanaged_without_address_skips_route_and_lease(self, _nmcli):
+        with patch("pint.network._output", side_effect=["[]"]):
+            data, lease = network.configuration()
+        self.assertEqual(data["ip"], "Unknown")
+        self.assertIsNone(data["dhcp_enabled"])
         self.assertEqual(lease, {})
 
     def test_no_interface_never_returns_healthy_zero_counters(self):
