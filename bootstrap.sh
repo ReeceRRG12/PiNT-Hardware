@@ -3,7 +3,7 @@
 set -euo pipefail
 
 install_from_github() {
-    release=v0.7.1
+    release=v0.7.2
     archive="https://codeload.github.com/ReeceRRG12/PiNT-Hardware/tar.gz/refs/tags/$release"
     umask 077
     stage=$(mktemp -d)

@@ -91,8 +91,7 @@ header, nav, .brand, button, #link, .card-head, .readings, .neighbour-title, .se
 header, nav, #notice { flex: none; padding-inline: var(--inset); }
 header { padding-block: 20px 10px; gap: 18px; }
 .brand { margin-right: auto; }
-.brand svg { color: var(--green); width: 32px; height: 32px; }
-.brand path { stroke: var(--accent-ink); }
+.brand img { flex: none; }
 h1 { font-size: 26px; letter-spacing: -.04em; }
 #version, #mode, #clock { color: var(--dim); font-size: .9em; }
 #version, #clock { font-family: var(--mono); }
@@ -256,7 +255,7 @@ pre { font: .93em/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywher
     body { font-size: 14px; }
     header { padding-block: 6px; gap: 12px; border-bottom: 1px solid var(--border); }
     h1 { font-size: 22px; }
-    .brand svg { width: 26px; height: 26px; }
+    .brand img { width: 26px; height: 26px; }
     section, #interface-readings, #test-results { grid-template-columns: minmax(0,1fr); }
     nav { order: 3; padding: 0 0 env(safe-area-inset-bottom); gap: 0; border-top: 1px solid var(--border); border-bottom: none; }
     nav button { flex: 1 1 20%; gap: 4px; font-size: .87em; padding: 10px 0; flex-direction: column; }
@@ -285,7 +284,7 @@ pre { font: .93em/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywher
     h1 { font-size: 18px; }
     header { padding-block: 0; gap: 5px; }
     #settings { margin-left: -5px; }
-    .brand svg { width: 22px; height: 22px; }
+    .brand img { width: 22px; height: 22px; }
     nav button { padding: 7px 0; gap: 3px; }
     nav button svg { width: 17px; height: 17px; }
     article { border-radius: 9px; }

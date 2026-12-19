@@ -1,5 +1,9 @@
 # PiNT Hardware roadmap
 
+## v0.7.2
+
+The dashboard, kiosk and browser tab use the PiNT Hardware icon. The [app updater](../README.md#local-installation-and-updates) can apply this patch to v0.7.1 without a full installation.
+
 ## v0.7.1
 
 The [touchscreen](kiosk.md) and phone can run together on the existing Trixie installation. They share measurements and keep independent tabs, scrolling and themes. The kiosk adds **Page up** and **Page down** to the dashboard and Settings. [Display mode](../README.md#display-mode) lets the administrator switch the screen on or off through a private SSH session while the phone stays connected.

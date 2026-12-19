@@ -37,7 +37,8 @@ class InstallerTests(unittest.TestCase):
     def test_staged_release_is_complete_before_switch(self):
         build = setup.stage_release()
         for name in ("app.py", "requirements.txt", "templates/index.html", "pint/VERSION", "pint/dhcp.py",
-                     "pint/network.py", "pint/discovery.py", "static/dashboard.js", "static/dashboard.css"):
+                     "pint/network.py", "pint/discovery.py", "static/dashboard.js", "static/dashboard.css",
+                     "static/pint-hardware.svg", "static/pint-hardware.png"):
             self.assertEqual((build / name).read_bytes(), (setup.SOURCE / name).read_bytes())
             self.assertEqual((build / name).stat().st_mode & 0o777, 0o644)
         self.assertFalse((setup.PREFIX / "current").exists())

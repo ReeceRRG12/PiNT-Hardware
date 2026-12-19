@@ -1,5 +1,11 @@
 # PiNT bench checklist
 
+## v0.7.2 release checks
+
+Chrome loaded the new header, browser and touch icons with simulated readings. The header fitted at 320 × 480 in the kiosk and at 390 × 844 and 1366 × 865 on the dashboard in all three themes. The tests included both icon files in the staged application. All 162 Python tests passed on 3.11 and 3.13, along with 21 dashboard tests.
+
+The installer, configuration, kiosk service and dependencies are unchanged from v0.7.1. No physical Pi or touchscreen tests were run for this icon patch.
+
 ## v0.7.1 release checks
 
 On 19 December 2026 the Pi 4 Model B running Trixie arm64 was upgraded from v0.7 over wired SSH. The full installer ran in passive mode with `--kiosk`. The Pi kept its working `tft35a` overlay, ILI9486 panel and ADS7846 calibration. The hotspot profile was unchanged and v0.7 remained available for offline rollback.
