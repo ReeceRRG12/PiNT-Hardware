@@ -1,0 +1,338 @@
+"""Offline regression tests. No listener, HTTP server or diagnostic sends run here."""
+
+import socket
+import time
+import unittest
+from unittest.mock import patch
+
+from scapy.all import BOOTP, DHCP, DNS, DNSRR, DNSRRSRV, Dot3, LLC, SNAP
+from scapy.contrib.cdp import CDPAddrRecordIPv4, CDPMsgAddr, CDPMsgDeviceID, CDPv2_HDR
+
+import app
+from pint import VERSION, dhcp, network
+from pint.discovery import Discovery
+
+
+MAC = "02:00:00:00:00:01"
+LEASE = """GENERAL.HWADDR:02:00:00:00:00:01
+GENERAL.STATE:100 (connected)
+GENERAL.CON-UUID:d3cf3a64-9f11-405c-a9bf-471dd0404272
+IP4.ADDRESS[1]:192.0.2.4/24
+IP4.GATEWAY:192.0.2.1
+IP4.DNS[1]:192.0.2.8
+IP4.DNS[2]:192.0.2.9
+IP4.DOMAIN[1]:bench.test
+DHCP4.OPTION[1]:dhcp_server_identifier = 192.0.2.5
+DHCP4.OPTION[2]:domain_name_servers = 192.0.2.8 192.0.2.9
+DHCP4.OPTION[3]:dhcp_lease_time = 3600
+"""
+
+
+def uint16(value):
+    return value.to_bytes(2, "big")
+
+
+def tlv(kind, value):
+    return uint16(kind << 9 | len(value)) + value
+
+
+def advertisement(chassis=b"\x07SwitchA", port=b"Gi1/0/1", vlan=None, ttl=120):
+    frame = b"\0" * 12 + b"\x88\xcc"
+    frame += tlv(1, chassis) + tlv(2, b"\x05" + port) + tlv(3, uint16(ttl))
+    frame += tlv(4, b"Office") + tlv(6, b"")
+    if vlan is not None:
+        frame += tlv(127, b"\x00\x80\xc2\x01" + uint16(vlan))
+    return frame + tlv(0, b"")
+
+
+def dns(*answers, extra=()):
+    packet = DNS(qr=1, aa=1, qd=[], an=list(answers), ar=list(extra))
+    return DNS(bytes(packet))
+
+
+def link(state="up", counter=1, rx=100, now=None):
+    return {"link": state, "carrier_changes": counter, "rx_bytes_total": rx,
+            "sample_time": time.monotonic() if now is None else now}
+
+
+class DiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.discovery = Discovery()
+        instance = "Study._http._tcp.local."
+        self.ptr = DNSRR(rrname="_http._tcp.local.", type="PTR", ttl=120, rdata=instance)
+        self.srv = DNSRRSRV(rrname=instance, target="DEMO.local.", port=80, ttl=120)
+        self.address = DNSRR(rrname="demo.local.", rdata="192.0.2.22", ttl=30)
+
+    def test_lldp_textual_id_port_description_and_fresh_advertisements(self):
+        self.discovery.ingest("lldp", advertisement(vlan=21))
+        self.discovery.ingest("lldp", advertisement(b"\x07SwitchB"))
+        a, b = self.discovery.list_neighbours()
+        self.assertEqual((a["chassis_id"], b["chassis_id"]), ("SwitchA", "SwitchB"))
+        self.assertEqual((a["port_id"], a["port_description"]), ("Gi1/0/1", "Office"))
+        self.assertEqual(a["vlan_id"], 21)
+        self.assertNotIn("vlan_id", b)
+        self.discovery.ingest("lldp", advertisement())
+        self.assertTrue(all("vlan_id" not in row for row in self.discovery.list_neighbours()))
+
+    def test_lldp_mac_and_per_port_withdrawal(self):
+        chassis = b"\x04\x02\x00\x00\x00\x00\x01"
+        self.discovery.ingest("lldp", advertisement(chassis))
+        self.discovery.ingest("lldp", advertisement(chassis, port=b"Gi1/0/2"))
+        self.assertEqual(len(self.discovery.list_neighbours()), 2)
+        self.discovery.ingest("lldp", advertisement(chassis, ttl=0))
+        row, = self.discovery.list_neighbours()
+        self.assertEqual((row["port_id"], row["chassis_id"]), ("Gi1/0/2", MAC))
+
+    def test_cdp_real_ipv4_record_with_protocol_and_length(self):
+        frame = (
+            Dot3(src=MAC, dst="01:00:0c:cc:cc:cc") /
+            LLC(dsap=0xaa, ssap=0xaa, ctrl=3) / SNAP(OUI=12, code=0x2000) /
+            CDPv2_HDR(ttl=180, msg=[
+                CDPMsgDeviceID(val=b"Bench"),
+                CDPMsgAddr(addr=[CDPAddrRecordIPv4(addr="192.0.2.17")]),
+            ])
+        )
+        self.discovery.ingest("cdp", Dot3(bytes(frame)))
+        row, = self.discovery.list_neighbours()
+        self.assertEqual((row["mgmt_ip"], row["ttl"]), ("192.0.2.17", 180))
+        frame[CDPv2_HDR].ttl = 0
+        self.discovery.ingest("cdp", Dot3(bytes(frame)))
+        self.assertEqual(self.discovery.list_neighbours(), [])
+
+    def test_invalid_or_unrelated_frames_are_ignored(self):
+        self.discovery.ingest("lldp", advertisement(vlan=20)[:-3])
+        self.discovery.ingest("cdp", bytes(64))
+        self.discovery.ingest("mdns", DNS(qr=0, an=[self.ptr]))
+        self.assertEqual(self.discovery.list_neighbours(), [])
+        self.assertEqual(self.discovery.list_services(), [])
+
+    def test_mdns_multiple_additional_records_and_late_address(self):
+        for packets in (
+            [dns(self.ptr, extra=[self.srv, self.address])],
+            [dns(self.ptr, extra=[self.address, self.srv])],
+            [dns(self.ptr), dns(self.srv), dns(self.address)],
+        ):
+            cache = Discovery()
+            for packet in packets:
+                cache.ingest("mdns", packet)
+            row, = cache.list_services()
+            self.assertEqual((row["friendly"], row["ip"]), ("Study", "192.0.2.22"))
+
+    def test_mdns_goodbye(self):
+        self.discovery.ingest("mdns", dns(self.ptr))
+        self.ptr.ttl = 0
+        self.discovery.ingest("mdns", dns(self.ptr))
+        self.assertEqual(self.discovery.list_services(), [])
+
+    def test_independent_monotonic_expiry(self):
+        with patch("time.monotonic", return_value=100) as clock:
+            self.discovery.ingest("lldp", advertisement())
+            self.discovery.ingest("mdns", dns(self.ptr, extra=[self.srv, self.address]))
+            clock.return_value = 131
+            self.assertEqual(self.discovery.list_services()[0]["ip"], "Unknown")
+            self.assertEqual(self.discovery.list_neighbours()[0]["age_seconds"], 31)
+            clock.return_value = 220
+            self.assertEqual(self.discovery.list_services(), [])
+            self.assertEqual(self.discovery.list_neighbours(), [])
+
+
+class InterfaceTests(unittest.TestCase):
+    @patch("pint.network._nmcli", return_value=LEASE)
+    def test_wired_lease(self, nmcli):
+        data, lease = network.configuration()
+        self.assertEqual(nmcli.call_args.args[-3:], ("device", "show", "eth0"))
+        self.assertEqual(data["gateway"], "192.0.2.1")
+        self.assertEqual(data["dns"], ["192.0.2.8", "192.0.2.9"])
+        self.assertEqual(data["subnet"], "255.255.255.0")
+        self.assertTrue(data["dhcp_enabled"])
+        self.assertEqual(data["dhcp_server"], "192.0.2.5")
+        rows = {option["option"]: option["value"] for option in dhcp.lease_options(lease)}
+        self.assertEqual(rows[6], "192.0.2.8 192.0.2.9")
+        self.assertEqual(rows[51], "1h")
+
+    def test_unknown_is_not_static(self):
+        config = LEASE.split("DHCP4")[0]
+        for method, expected in [("manual", False), ("auto", True), (OSError(), None)]:
+            with patch("pint.network._nmcli", side_effect=[config, method]):
+                data, _ = network.configuration()
+                self.assertIs(data["dhcp_enabled"], expected)
+
+    def test_activating_profile_does_not_echo_previous_lease(self):
+        transitional = LEASE.replace("100 (connected)", "70 (connecting)")
+        with patch("pint.network._nmcli", return_value=transitional):
+            data, lease = network.configuration()
+        self.assertEqual(data["mac"], MAC)
+        self.assertEqual(data["ip"], "Unknown")
+        self.assertEqual(lease, {})
+
+    def test_no_interface_never_returns_healthy_zero_counters(self):
+        with patch("pathlib.Path.read_text", side_effect=OSError()):
+            data = network.sample()
+        self.assertEqual(data["link"], "unknown")
+        self.assertIsNone(data["speed_mbps"])
+        self.assertIsNone(data["rx_errors_total"])
+
+    def test_rates_require_a_valid_non_decreasing_pair(self):
+        first = link(now=1)
+        second = link(rx=300, now=3)
+        self.assertEqual(network.rates(second, first)["rx_bps"], 800)
+        self.assertIsNone(network.rates(second, None)["rx_bps"])
+        self.assertIsNone(network.rates(link(rx=1, now=4), second)["rx_bps"])
+        self.assertIsNone(network.rates(link(rx=None, now=4), second)["rx_bps"])
+
+
+class MonitorTests(unittest.TestCase):
+    def setUp(self):
+        self.monitor = app.Monitor(active=False)
+        self.monitor.update_link(link())
+
+    def test_fast_cable_move_resets_everything_even_when_still_up(self):
+        self.monitor.discovery.ingest("lldp", advertisement(vlan=21))
+        self.monitor.ip["ip"] = "192.0.2.2"
+        self.monitor.dhcp["options"] = [{"option": 6}]
+        self.monitor.update_link(link(counter=3, rx=1000))
+        self.assertEqual(self.monitor.generation, 2)
+        self.assertEqual(self.monitor.discovery.list_neighbours(), [])
+        self.assertEqual(self.monitor.ip["ip"], "Unknown")
+        self.assertEqual(self.monitor.dhcp["options"], [])
+        self.assertIsNone(self.monitor.interface["rx_bps"])
+
+    def test_passive_mode_and_no_link_never_start_probes(self):
+        with patch("pint.dhcp.probe") as probe, patch("pint.network.query_mdns") as query:
+            with patch("pint.network._nmcli", return_value=LEASE):
+                self.monitor.refresh_config()
+            self.monitor.listeners["mdns"] = "running"
+            self.monitor.active_queries()
+            self.assertEqual(self.monitor.dhcp["status"], "passive")
+            self.assertTrue(self.monitor.dhcp["options"])
+            self.monitor.active = True
+            self.monitor.update_link(link("down"))
+            self.monitor.active_queries()
+            self.assertEqual(self.monitor.dhcp["status"], "no-link")
+            probe.assert_not_called()
+            query.assert_not_called()
+
+    def test_offer_from_a_previous_cable_session_is_discarded(self):
+        def old_offer(iface, current):
+            self.monitor.update_link(link(counter=3))
+            self.assertFalse(current())
+            return [{"option": 6}]
+
+        self.monitor.active = True
+        with patch("pint.dhcp.probe", side_effect=old_offer):
+            self.monitor.active_queries()
+        self.assertEqual(self.monitor.dhcp["status"], "waiting")
+        self.assertEqual(self.monitor.dhcp["options"], [])
+
+    def test_in_flight_nmcli_from_previous_port_is_discarded(self):
+        def old_configuration():
+            self.monitor.update_link(link(counter=3))
+            return {"ip": "192.0.2.22"}, {"dhcp_lease_time": "120"}
+
+        with patch("pint.network.configuration", side_effect=old_configuration):
+            self.monitor.refresh_config()
+        self.assertEqual(self.monitor.ip["ip"], "Unknown")
+        self.assertEqual(self.monitor.dhcp["options"], [])
+        self.assertEqual(self.monitor.next_config, 0)
+
+    def test_config_error_does_not_leave_the_old_lease_live(self):
+        self.monitor.listeners.update(dict.fromkeys(app.FILTERS, "running"))
+        with patch("pint.network._nmcli", side_effect=[LEASE, OSError()]):
+            self.monitor.refresh_config()
+            self.assertEqual(self.monitor.health()["status"], "ok")
+            self.monitor.next_config = 0
+            with self.assertLogs("pint", "ERROR"):
+                self.monitor.refresh_config()
+        self.assertEqual(self.monitor.health()["status"], "degraded")
+        self.assertEqual(self.monitor.dhcp["status"], "error")
+        self.assertEqual(self.monitor.dhcp["options"], [])
+        self.assertIsNone(self.monitor.ip["dhcp_enabled"])
+
+    def test_timeout_and_offer_are_distinct(self):
+        self.monitor.active = True
+        with patch("pint.dhcp.probe", side_effect=[None, []]):
+            self.monitor.active_queries()
+            self.assertEqual(self.monitor.dhcp["status"], "timeout")
+            self.monitor.update_link(link(counter=3))
+            self.monitor.active_queries()
+            self.assertEqual(self.monitor.dhcp["status"], "offer")
+
+    def test_health_tracks_socket_readiness_and_failure(self):
+        self.monitor.update_link(link("down"))
+        self.monitor.listeners.update(cdp="running", mdns="running")
+
+        def capture(**kwargs):
+            self.assertEqual(kwargs["iface"], "eth0")
+            self.assertEqual(self.monitor.health()["status"], "starting")
+            kwargs["started_callback"]()
+            self.assertEqual(self.monitor.health()["status"], "ok")
+            self.monitor.update_link(link())
+            kwargs["prn"](advertisement())
+
+        with patch("app.sniff", side_effect=capture), self.assertLogs("pint", "ERROR"):
+            self.monitor.listen("lldp")
+        self.assertEqual(len(self.monitor.discovery.list_neighbours()), 1)
+        self.assertEqual(self.monitor.health()["listeners"]["lldp"], "error")
+        self.assertEqual(self.monitor.health()["status"], "degraded")
+
+    def test_flask_routes_and_headers(self):
+        with patch.object(app, "monitor", self.monitor):
+            client = app.app.test_client()
+            response = client.get("/")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("script-src 'self'", response.headers["Content-Security-Policy"])
+            for resource in ("health", "neighbours", "mdns", "ip", "interface", "dhcp"):
+                response = client.get("/api/" + resource)
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.is_json)
+                self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(client.get("/api/health").json["version"], VERSION)
+
+    def test_single_process_loopback_only(self):
+        with patch("app.monitor.start") as start, patch("waitress.serve") as serve:
+            app.main()
+        start.assert_called_once()
+        serve.assert_called_once_with(app.app, host="127.0.0.1", port=5000)
+
+
+class ProbeTests(unittest.TestCase):
+    @patch("pint.network.socket.socket")
+    def test_mdns_uses_wired_source_address(self, socket_factory):
+        network.query_mdns("192.0.2.4")
+        sock = socket_factory.return_value.__enter__.return_value
+        sock.setsockopt.assert_any_call(
+            socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton("192.0.2.4"),
+        )
+        self.assertTrue(sock.sendto.called)
+        for call in sock.sendto.call_args_list:
+            packet, target = call.args
+            self.assertEqual(target, ("224.0.0.251", 5353))
+            self.assertEqual(DNS(packet).qr, 0)
+
+    @patch("pint.dhcp.get_if_hwaddr", return_value=MAC)
+    @patch("pint.dhcp.sendp")
+    def test_subscribe_before_send_real_mac_and_multiple_dns_servers(self, send, _mac):
+        def capture(**kwargs):
+            send.assert_not_called()
+            kwargs["started_callback"]()
+            discover = send.call_args.args[0]
+            self.assertEqual(discover.src, MAC)
+            self.assertEqual(discover[BOOTP].chaddr, bytes.fromhex(MAC.replace(":", "")))
+            options = DHCP(options=[
+                ("message-type", "offer"), ("name_server", "192.0.2.8", "192.0.2.9"), "end",
+            ])
+            packet = BOOTP(op=2, xid=discover[BOOTP].xid,
+                           chaddr=discover[BOOTP].chaddr) / DHCP(bytes(options))
+            self.assertTrue(kwargs["lfilter"](packet))
+            other = packet.copy()
+            other.xid += 1
+            self.assertFalse(kwargs["lfilter"](other))
+            return [packet]
+
+        with patch("pint.dhcp.sniff", side_effect=capture):
+            rows = dhcp.probe("eth0", lambda: True)
+        self.assertEqual(rows[0]["value"], "192.0.2.8, 192.0.2.9")
+
+
+if __name__ == "__main__":
+    unittest.main()

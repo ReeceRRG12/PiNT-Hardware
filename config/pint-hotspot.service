@@ -1,0 +1,19 @@
+[Unit]
+Description=PiNT isolated management hotspot and DHCP
+Wants=NetworkManager.service
+After=NetworkManager.service nftables.service
+PartOf=nftables.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/nft -f /etc/pint/firewall.nft
+ExecStartPre=/usr/bin/nmcli --wait 40 connection up id pint-hotspot ifname wlan0
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/pint/dnsmasq.conf
+Restart=on-failure
+RestartSec=10
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

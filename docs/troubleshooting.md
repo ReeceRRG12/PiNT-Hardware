@@ -1,0 +1,48 @@
+# Setup and recovery
+
+## The Mac cannot connect
+
+Check the Pi has finished its first boot, Ethernet has a DHCP lease and SSH was enabled in Imager. Use the wired address from the router instead of relying on `pint.local`. For example, run `./setup.command reece@192.168.1.20` from the extracted folder. If executable permissions were lost in transit, use `bash setup.command`. A freshly imaged card has new SSH host keys. Verify that you are connecting to the intended Pi before accepting a changed key.
+
+If the setup LAN overlaps `192.168.50.0/24`, use another setup LAN. The installer checks existing routes at install time. Avoid testing on a wired network that overlaps the hotspot subnet because it can also cause routing ambiguity during use.
+
+## Setup stopped
+
+Read the first error above the final message. The installer needs working DNS, correct time and internet access to retrieve packages. For this release use a clean Pi 4 card with Raspberry Pi OS Lite 64-bit. Skip the desktop image and any card already configured with hostapd or a second DHCP client.
+
+The following commands run **on the Pi**. The installer may remove the new service definitions after a failed first start. Earlier logs should still be available in the journal.
+
+```sh
+cat /etc/os-release
+uname -r
+nmcli device status
+sudo systemctl status pint pint-hotspot pint-web.socket --no-pager
+sudo journalctl -b -u pint -u pint-hotspot -u pint-web.service --no-pager -n 80
+```
+
+Correct the cause and rerun the same setup command from the computer. A failure during the optional display stage leaves the core dashboard installed. See [kiosk recovery](kiosk.md).
+
+## Wi-Fi or dashboard unavailable
+
+Connect via wired SSH. Check the hotspot profile, listeners and local API.
+
+```sh
+nmcli -g GENERAL.CONNECTION,IP4.ADDRESS device show wlan0
+sudo ss -lntup | grep -E ':(5000|67)\b'
+sudo nft list table inet pint
+python3 -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:5000/api/health').read().decode())"
+```
+
+Expect `pint-hotspot`, `192.168.50.1/24`, a local dashboard on `127.0.0.1:5000`, a Wi-Fi socket on `192.168.50.1:5000` and a DHCP listener. The proxy service starts on the first client connection. Use a phone on the PiNT hotspot to test the Wi-Fi address. The hotspot intentionally has no internet gateway.
+
+To retrieve a forgotten password privately, run this on the Pi. Do not include the output in bug reports.
+
+```sh
+sudo grep '^psk=' /etc/NetworkManager/system-connections/pint-hotspot.nmconnection
+```
+
+## Readings missing
+
+Check the link and each listener in `/api/health`. A working capture socket with no advertisements can be normal. Confirm the switch is sending the protocol. Check the wired NetworkManager profile and look for the current lease using `nmcli device show eth0`. In passive mode no additional DHCP probe is sent. Restart just the monitor with `sudo systemctl restart pint` to start a new session.
+
+Before sharing diagnostics, remove passwords, credentials, network names, addresses and identifying details.

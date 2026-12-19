@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+
+# The HDMI and SPI framebuffers may be enumerated in either order.
+for entry in /sys/class/graphics/fb[0-9]*/name; do
+    [[ -r $entry && $(<"$entry") == fb_ili9486 ]] || continue
+    fb=${entry%/name}
+    device=/dev/${fb##*/}
+    break
+done
+if [[ ! -c ${device:-} ]]; then
+    echo 'Waiting for the ILI9486 framebuffer. Check /boot/firmware/config.txt if this persists.' >&2
+    exit 1
+fi
+
+dir=/run/pint-display
+cat > "$dir/xorg.conf" <<CONF
+Section "ServerFlags"
+    Option "AutoAddGPU" "false"
+EndSection
+Section "Device"
+    Identifier "PiNT LCD"
+    Driver "fbdev"
+    Option "fbdev" "$device"
+EndSection
+Section "Screen"
+    Identifier "PiNT screen"
+    Device "PiNT LCD"
+    DefaultDepth 16
+EndSection
+CONF
+
+# Grant local X access only to the kiosk group. No unauthenticated TCP listener.
+cookie=$(mcookie)
+printf 'add :0 MIT-MAGIC-COOKIE-1 %s\n' "$cookie" | xauth -f "$dir/Xauthority" source -
+chgrp pint-kiosk "$dir/Xauthority"
+chmod 0640 "$dir/Xauthority"
+exec /usr/lib/xorg/Xorg :0 vt7 -nolisten tcp -noreset -nocursor -s 0 -dpms \
+    -auth "$dir/Xauthority" -config "$dir/xorg.conf"

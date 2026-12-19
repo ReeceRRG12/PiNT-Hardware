@@ -1,0 +1,13 @@
+[Unit]
+Description=PiNT MPI3501 framebuffer and local X server
+After=systemd-user-sessions.service
+
+[Service]
+# Xorg needs the local virtual terminal, input devices and framebuffer.
+RuntimeDirectory=pint-display
+ExecStart=/usr/local/lib/pint-kiosk/start-display
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

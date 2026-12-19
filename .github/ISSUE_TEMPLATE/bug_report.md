@@ -4,25 +4,19 @@ about: Something isn't working as expected
 labels: bug
 ---
 
-**Describe the bug**
-A clear description of what went wrong.
+**What went wrong?**
 
 **Environment**
-- Pi model: <!-- e.g. Raspberry Pi 4 Model B 2GB -->
-- OS: <!-- e.g. Raspberry Pi OS Lite 64-bit Bookworm -->
-- PiNT version: <!-- e.g. v0.2.1 -->
-- Switch / AP vendor: <!-- e.g. Ruckus, Cisco, Ubiquiti -->
 
-**Steps to reproduce**
-1. 
-2. 
-3. 
+- Which Pi model and OS image did you use?
+- Which PiNT version and installation mode did you select?
+- Is discovery passive or active?
+- Which switch or touchscreen model is involved?
 
-**Expected behaviour**
-What you expected to see.
+**How can we reproduce it?**
 
-**Actual behaviour**
-What actually happened. Include any errors from `sudo journalctl -u pint -n 50`.
+**What did you expect to happen?**
 
-**Additional context**
-Anything else that might be relevant — network topology, VLAN setup, etc.
+**What happened instead?**
+
+Include relevant errors from the [troubleshooting guide](https://github.com/ReeceRRG12/PiNT-Hardware/blob/main/docs/troubleshooting.md). Remove passwords, private keys, device names, addresses and other identifying information.

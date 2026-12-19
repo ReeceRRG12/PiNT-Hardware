@@ -1,0 +1,12 @@
+[Unit]
+Description=Forward PiNT hotspot connections to the loopback dashboard
+Wants=pint.service
+After=pint.service
+
+[Service]
+ExecStart=/lib/systemd/systemd-socket-proxyd 127.0.0.1:5000
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
