@@ -1,21 +1,29 @@
 # PiNT bench checklist
 
-## v0.7 preview
+## v0.7 release checks
 
-**Checked off the Pi on 19 December 2026.** The [setup prompt](../README.md#set-up-with-codex-or-claude) and the manual command use the same published v0.6 bootstrap. A dry run with the downloaded release and a stand-in for sudo verified both modes, interactive input and download failures. A mock SSH transfer included the v0.7 runtime and forwarded the selected mode. No live installation or network tests were run.
+On 19 December 2026 the headless Pi 4 Model B on Trixie arm64 was upgraded from v0.6 over wired SSH using the v0.7 candidate files. It runs in passive mode. The installer retained v0.6 for offline rollback. The hotspot profile matched byte for byte, Docker and wired DHCP were active and all 14 local checks passed.
+
+| Live check | Result |
+| --- | --- |
+| Installed build | Runtime files matched the candidate. All 140 Python tests passed on the Pi before installation and in the new environment. |
+| Ping | The live dashboard filled in the gateway and sent no probes when opened. The gateway and a manually entered local computer each returned three replies with no loss. Refresh preserved the edit and **Use gateway** restored the default. |
+| Phone | The tester rejoined the hotspot and confirmed the gateway was filled in and replied to Ping. |
+| Traceroute | The physical gateway replied at hop one. In an isolated Linux network on the Pi, real iputils replies identified an intermediate router and the destination at hop two. |
+| NSlookup | The wired resolver returned two IPv4 addresses for `example.com`. |
+| Gateway + DNS | The gateway returned three replies and the name resolved. All five dashboard tabs opened in Chrome through SSH. |
 
 All 140 Python tests passed on both 3.11 and 3.13, along with 15 dashboard tests and ShellCheck. Chrome exercised all four Link tools through the Flask API with simulated ping and DNS replies at 320×480, 390×844, 820×1024 and 1180×940. The [README screenshots](../README.md#screenshots) use the local preview.
 
 **Next checks on hardware**
 
-1. Try the prompt with Codex and Claude separately, starting each trial with a freshly imaged spare card. For the local preview choose v0.7. Check that an existing installation or a changed SSH key stops setup. Keep passwords and terminal output private.
-2. Confirm the expected version, `pint-check`, phone access, Settings and the optional unplugged boot. Keep the existing v0.6 card for recovery.
-3. On an authorised test network, compare the Ping default with the wired gateway. Try a second known host, restore the gateway, then check a port without a gateway. Moving ports should clear old results.
-4. Trace one known route and check the Pi's iputils output against the hop list. A silent hop should leave later replies visible. Compare NSlookup with a known local IPv4 record, then try a missing name and a port without DNS.
+1. Try the [setup prompt](../README.md#set-up-with-codex-or-claude) with Codex and Claude separately, starting each trial with a freshly imaged spare card. Confirm an existing installation or a changed SSH key stops setup. Keep passwords and terminal output private.
+2. Confirm v0.7, `pint-check`, phone access, Settings and optional unplugged boot. Keep the existing v0.7 card for recovery.
+3. On an authorised bench network, try a missing name and ports without a gateway or DNS. Moving ports should clear old results.
 
 ## v0.6 release checks on 19 December 2026
 
-The headless Pi 4 Model B on Trixie arm64 is running v0.6 in passive mode. Its v0.5 app and Python environment are retained for offline rollback. The regular HTTP dashboard has no privileged API.
+The headless Pi 4 Model B on Trixie arm64 ran v0.6 in passive mode. Its v0.5 app and Python environment were retained for offline rollback. The regular HTTP dashboard has no privileged API.
 
 | Live test | Result |
 | --- | --- |

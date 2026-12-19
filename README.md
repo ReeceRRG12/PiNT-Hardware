@@ -1,6 +1,6 @@
 # Pi Network Tools | PiNT Hardware
 
-**v0.7 preview · Pi 4 Model B · headless or optional touchscreen**
+**v0.7 · Pi 4 Model B · headless or optional touchscreen**
 
 PiNT is a portable switch port tester. Plug Ethernet into a port and read the results on a phone connected to the PiNT hotspot, or on an optional 3.5-inch touchscreen. The dashboard works without internet access after installation. Checking GitHub for updates needs internet access.
 
@@ -8,21 +8,19 @@ PiNT is a portable switch port tester. Plug Ethernet into a port and read the re
 
 ## Set up with Codex or Claude
 
-Start with a freshly flashed card in a Raspberry Pi 4 Model B. If you still need to prepare it, follow [steps 1 to 3](#fresh-sd-card-to-dashboard). Have your SSH username and the Pi's hostname or wired IP address handy.
+Use this prompt for a freshly flashed spare card in a Raspberry Pi 4 Model B. If you need to prepare it, follow [steps 1 to 3](#fresh-sd-card-to-dashboard). Already running PiNT? See [updates and rollback](#local-installation-and-updates).
 
-Expand the prompt, copy the whole block and paste it into Codex or Claude as one message. The agent can check the Pi over SSH if it has terminal access, or guide you one command at a time. Keep a private terminal open for passwords.
-
-**Which version will I get?** The GitHub command installs [v0.6](https://github.com/ReeceRRG12/PiNT-Hardware/tree/v0.6) without a checkout. To try the new [Link tools](#link-tools) before v0.7 is published, open the extracted preview folder in your agent on macOS or Linux and tell it to use the local preview.
+Expand the prompt and copy the whole block into Codex or Claude as one message. No editing or repository download is needed. The agent can check the Pi over SSH or guide you one command at a time. Keep a private terminal open for passwords.
 
 <details>
 <summary><strong>Show the PiNT setup prompt</strong></summary>
 
 ```text
-Help me set up PiNT Hardware on a Raspberry Pi 4 Model B. Use the published
-v0.6 installer below unless I ask for the local v0.7 preview. Default to
-headless mode and passive discovery. Don't run network tests automatically.
-Run the checks yourself if you have SSH access. Otherwise give me one
-command at a time and wait for each result. Ask only for missing details.
+Help me set up PiNT Hardware v0.7 on a Raspberry Pi 4 Model B using the
+GitHub installer below. Default to headless mode and passive discovery.
+Don't run network tests automatically. Run read-only checks yourself if
+you have SSH access. Otherwise give me one command at a time and wait
+for each result. Ask only for missing details.
 
 1. Confirm I just flashed a spare card with Raspberry Pi OS Lite 64-bit
    (Bookworm or Trixie). If I need help, guide me through Raspberry Pi Imager
@@ -33,7 +31,8 @@ command at a time and wait for each result. Ask only for missing details.
 
 2. Ask for my SSH username and hostname or wired IP. Use Ethernet with DHCP
    and internet. Help me verify the SSH host key. Stop on a mismatch.
-   Keep passwords and private keys out of chat and tool logs.
+   Keep passwords and private keys out of chat and tool logs. If SSH or
+   sudo asks for a password, let me enter it privately in my terminal.
 
 3. Use read-only checks to verify the model, OS, arm64, NetworkManager,
    wlan0 and that SSH arrived on eth0. Check for non-default wired routes
@@ -44,29 +43,25 @@ command at a time and wait for each result. Ask only for missing details.
 
 4. Explain that setup installs packages and services and takes over wlan0
    for the PiNT hotspot. Remind me to save the printed hotspot password
-   privately, including the spaces. Use a separate interactive terminal
-   I can see and you cannot record. If that's unavailable, give me the
-   command to run privately. Ask only for success or a redacted error.
-   Only for an MPI3501 display on Bookworm, replace --headless with --kiosk
-   and get my agreement before rebooting to enable the screen.
+   privately, including the spaces. Run the command below on the Pi over
+   wired SSH in a separate interactive terminal I can see and you cannot
+   record. If you can't do that, give me the command to run there myself.
+   Ask only for success or a redacted error. Only if I request the MPI3501
+   display on Bookworm, replace --headless with --kiosk. Ask before
+   rebooting to enable the screen, then reconnect over Ethernet.
 
-   For the published v0.6 release, run this on the Pi over wired SSH.
-
-pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.6/bootstrap.sh) && bash -c "$pint" bash --headless
-
-   For the local preview only, check pint/VERSION is 0.7, then run
-   bash setup.command --headless from that folder on my Mac or Linux
-   computer instead. Use just one installation method.
+pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.7/bootstrap.sh) && bash -c "$pint" bash --headless
 
 5. While wired, run these on the Pi as the SSH user, one at a time.
    cat /opt/pint/current/pint/VERSION
    pint-check
-   Expect the selected version and passing checks. Investigate failures
-   before continuing. Help me join PiNT on my phone, stay connected without
-   internet and open http://192.168.50.1:5000 to check Overview and Settings.
+   Expect 0.7 and passing checks. Investigate failures before continuing.
+   Help me join PiNT on my phone, stay connected without internet and
+   open http://192.168.50.1:5000 to check Overview and Settings. If the
+   port has a gateway, check that Link shows it as the Ping target.
 
 6. Offer an optional unplugged boot test. Wait for my agreement, explain
-   that SSH will drop, then run sudo shutdown -r +1 on the Pi.
+   that SSH will drop, then ask me to run sudo shutdown -r +1 on the Pi.
    Once scheduled, tell me to unplug Ethernet only. After boot, rejoin PiNT
    and check a fresh dashboard tab shows no link and no stale switch or
    DHCP data. Reconnect Ethernet and repeat pint-check.
@@ -77,8 +72,6 @@ untested. Never claim a phone or hardware check passed without evidence.
 
 </details>
 
-Already running v0.5? Use [step 4](#fresh-sd-card-to-dashboard) to upgrade in place over Ethernet. It preserves the hotspot password and retains the previous app for rollback.
-
 ## Fresh SD card to dashboard
 
 Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power supply and an Ethernet cable. Keep your working card for comparison. This installer targets a fresh Raspberry Pi OS Lite installation. It does not migrate v0.3, reformat a card or install an OS.
@@ -86,13 +79,11 @@ Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power
 1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), select Pi 4 and **Raspberry Pi OS (Legacy, 64-bit) Lite**, Debian **Bookworm**. The [OS downloads page](https://www.raspberrypi.com/software/operating-systems/) also lists the Legacy Lite image. Trixie Lite 64-bit is an alternative for a headless build only.
 2. Set hostname `pint`, your own username, SSH access (preferably a key) and the correct wireless country. Leave Wi-Fi network credentials blank. If your Imager doesn't set the country, the installer will ask.
 3. Connect Ethernet to an internet-connected setup network with DHCP, power on and allow the first boot to finish. Your computer must be able to reach the Pi. Use a setup network outside `192.168.50.0/24`. The Pi needs access to the OS repositories and PyPI during setup.
-4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.6 headless** from GitHub.
+4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.7 headless** from GitHub.
 
    ```sh
-   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.6/bootstrap.sh) && bash -c "$pint" bash --headless
+   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.7/bootstrap.sh) && bash -c "$pint" bash --headless
    ```
-
-   Alternatively, run `bash setup.command --headless` in the extracted project folder on your Mac or Linux computer. This installs the version in that folder, including the v0.7 preview. Enter your username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions.
 
    For the optional MPI3501 on Bookworm, replace `--headless` with `--kiosk`. See the [display guide](docs/kiosk.md). Only the kiosk needs a reboot, which you can schedule at the prompt.
 
@@ -104,7 +95,7 @@ Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power
 
 ## Screenshots
 
-These screenshots show the v0.7 preview with [simulated readings](CONTRIBUTING.md#develop-without-a-pi). In **Overview**, the cable is plugged into port `Gi1/0/24` on VLAN 21. The graph shows the last minute of traffic.
+These screenshots show v0.7 with [simulated readings](CONTRIBUTING.md#develop-without-a-pi). In **Overview**, the cable is plugged into port `Gi1/0/24` on VLAN 21. The graph shows the last minute of traffic.
 
 ![PiNT Overview showing a 1 Gbps link, switch port, traffic graph, Ethernet details and listener health](docs/screenshots/overview.png)
 
@@ -117,13 +108,15 @@ On a phone, **Link** fills in the wired gateway for Ping. Here all three pings r
 
 ## Local installation and updates
 
+**Local alternative on Mac or Linux.** Download and extract the [v0.7 ZIP](https://github.com/ReeceRRG12/PiNT-Hardware/archive/refs/tags/v0.7.zip). Run `bash setup.command --headless` in that folder. Enter your Pi username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions and installs the files in that folder.
+
 If the files are **already on the Pi**, run `bash install.sh` in their directory. Use a wired SSH session or a local console. The launcher and installer support the same mode flags. No Git client is required on the Pi.
 
-To update, reconnect the Pi by Ethernet and rerun the command from the new release folder. Setup builds a fresh virtual environment, keeps the previous working release, preserves the hotspot password and saves changed PiNT configuration under `/var/backups/pint/`. A failed service check triggers an attempt to restore the previous application and configuration. Package changes, accounts and radio settings are outside that rollback. The optional kiosk installs after the web setup succeeds. Selecting `--headless` skips display configuration and leaves an existing kiosk untouched. See [disable the kiosk](docs/kiosk.md#return-to-headless-operation) to remove it.
+**Upgrading from v0.5?** Use the full [GitHub installer in step 4](#fresh-sd-card-to-dashboard) over wired SSH. On v0.6 or later, run `sudo pint-update check` to compare the running app with the newest stable GitHub tag. Run `sudo pint-update install` to install a newer compatible app. If the installer, dependencies or system configuration have changed, use the new release's full installer. Updates require internet access.
 
-The first upgrade from v0.5 to v0.6 requires the full installer above. Once installed, run `sudo pint-update check` over SSH to compare the running app with the newest stable GitHub tag. Run `sudo pint-update install` to install a newer compatible app. If the installer, dependencies or system configuration have changed, use the new release's full installer. Updates require internet access.
+The full installer builds a fresh virtual environment, keeps the previous working release, preserves the hotspot password and saves changed PiNT configuration under `/var/backups/pint/`. A failed service check triggers an attempt to restore the previous application and configuration. Package changes, accounts and radio settings are outside that rollback. The optional kiosk installs after the web setup succeeds. Selecting `--headless` skips display configuration and leaves an existing kiosk untouched. See [disable the kiosk](docs/kiosk.md#return-to-headless-operation) to remove it.
 
-Run `sudo pint-update rollback` to swap back to the retained app and its Python environment without internet access. A first installation has no previous build. Both commands check the running app after switching and attempt recovery on failure. They leave hotspot settings and display calibration in place. Reload open dashboard pages after switching versions.
+Run `sudo pint-update rollback` to swap back to the retained app and its Python environment without internet access. A first installation has no previous build. Both `pint-update install` and `pint-update rollback` check the running app after switching and attempt recovery on failure. They leave hotspot settings and display calibration in place. Reload open dashboard pages after switching versions.
 
 ## Using PiNT
 
@@ -172,7 +165,7 @@ Open the private link printed by SSH on that computer within five minutes. Keep 
 
 ## What's changed
 
-The v0.7 preview adds assisted setup, dashboard screenshots and separate Ping, Traceroute and NSlookup tools.
+v0.7 adds assisted setup, dashboard screenshots and separate Ping, Traceroute and NSlookup tools.
 
 v0.6 added the combined network test, Settings, support report, SSH update tools and private password form.
 

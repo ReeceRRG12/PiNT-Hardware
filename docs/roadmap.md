@@ -1,12 +1,12 @@
 # PiNT Hardware roadmap
 
-## v0.7 preview
+## v0.7
 
-Reece's [setup prompt](../README.md#set-up-with-codex-or-claude) guides a first install from a freshly imaged spare card. It checks for a working installation before changing anything and keeps credentials in a private terminal. The GitHub path uses published v0.6. The local launcher accepts the preview on macOS or Linux. The [screenshots](../README.md#screenshots) use simulated data.
+The [Codex and Claude setup prompt](../README.md#set-up-with-codex-or-claude) and manual SSH instructions use the same v0.7 GitHub installer. The prompt guides a first install on a freshly imaged spare card, checks for existing workloads and keeps passwords in a private terminal. The [screenshots](../README.md#screenshots) use simulated data.
 
 [Link tools](../README.md#link-tools) now include manual Ping with the wired gateway filled in, IPv4 Traceroute and NSlookup alongside the v0.6 combined check. All require an explicit action. No new service, package or continuous probes are needed.
 
-Next, follow the [v0.7 bench checks](bench.md#v07-preview) on a spare card. Keep the working v0.6 card intact. When preparing the release, point both README commands and the prompt at v0.7 and verify the published archive.
+The [v0.7 bench record](bench.md#v07-release-checks) covers the upgrade from v0.6, all four Link tests and phone confirmation. Next, try the prompt with each agent on a freshly flashed spare card. Keep the working v0.7 card for recovery.
 
 ## v0.6
 
