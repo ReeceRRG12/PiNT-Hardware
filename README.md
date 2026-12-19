@@ -11,13 +11,13 @@ Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power
 1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), select Pi 4 and **Raspberry Pi OS (Legacy, 64-bit) Lite**, Debian **Bookworm**. The [OS downloads page](https://www.raspberrypi.com/software/operating-systems/) also lists the Legacy Lite image. Trixie Lite 64-bit is an alternative for a headless build only.
 2. Set hostname `pint`, your own username, SSH access (preferably a key) and the correct wireless country. Leave Wi-Fi network credentials blank. If your Imager doesn't set the country, the installer will ask.
 3. Connect Ethernet to an internet-connected setup network with DHCP, power on and allow the first boot to finish. Your computer must be able to reach the Pi. Use a setup network outside `192.168.50.0/24`. The Pi needs access to the OS repositories and PyPI during setup.
-4. From the extracted PiNT folder **on your Mac or Linux computer**, run this single command. On macOS you can also open `setup.command` in Terminal.
+4. SSH into the Pi over Ethernet as the user you created. For example, use `ssh reece@pint.local` or substitute the wired IP address from your router. Verify the SSH host key. Run this one command **in the Pi's SSH terminal**.
 
 ```sh
-./setup.command
+pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.4/bootstrap.sh) && bash -c "$pint"
 ```
 
-Enter the Pi username you chose in Imager. If discovery fails, enter `username@wired-IP` instead, using the address from your router. Verify the SSH host key on first connection. The two SSH sessions can each ask for the Pi password. The installer uses sudo on the Pi.
+The [bootstrap script](bootstrap.sh) downloads the tagged v0.4 source into a private temporary folder, starts the [installer](installer/install.py) and removes the download on exit. Run it as your normal Pi user. It will ask for sudo access when needed. Git is unnecessary.
 
 Choose **N** for the phone dashboard or **Y** to add the [experimental MPI3501 kiosk](docs/kiosk.md). The installer prints the unique hotspot password on your terminal. Save it privately. Only the kiosk needs a reboot, which you can schedule at the prompt.
 
@@ -27,7 +27,7 @@ The installer checks the local API, packet listeners, Wi-Fi profile, DHCP listen
 
 ## Alternative commands and updates
 
-From the same folder on the computer, choose a mode directly. Replace the example login with your own.
+To install from an extracted copy on your Mac or Linux computer instead, run `./setup.command` from the project folder and enter the login when prompted. This route opens two SSH sessions. To select a mode directly, replace the example login below with your own.
 
 ```sh
 ./setup.command reece@pint.local --headless

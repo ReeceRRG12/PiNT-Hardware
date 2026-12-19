@@ -39,7 +39,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends dnsmasq-base nftables network-manager shellcheck
       - name: Validate without activating services or changing the host network
         run: |
-          shellcheck setup.command install.sh kiosk/install.sh kiosk/start-*
+          shellcheck bootstrap.sh setup.command install.sh kiosk/install.sh kiosk/start-*
           /usr/sbin/dnsmasq --test --conf-file="$PWD/config/dnsmasq.conf"
           nmcli --offline connection modify connection.id pint-hotspot < config/hotspot.nmconnection > "$RUNNER_TEMP/profile"
           grep -qx 'mode=ap' "$RUNNER_TEMP/profile"

@@ -17,7 +17,7 @@ To preview the real dashboard with simulated Ethernet, LLDP, mDNS and DHCP data,
 .venv/bin/python tests/preview.py
 ```
 
-The installer transfers the application, configuration and kiosk files only. It never deploys these sample fixtures. Keep changes small and add a regression test for every parser, link-state or install behaviour you change. Run `shellcheck setup.command install.sh kiosk/install.sh kiosk/start-*` for shell changes. GitHub Actions also checks ARM64 package availability and Linux configuration syntax.
+The installer transfers the application, configuration and kiosk files only. It never deploys these sample fixtures. Keep changes small and add a regression test for every parser, link-state or install behaviour you change. Run `shellcheck bootstrap.sh setup.command install.sh kiosk/install.sh kiosk/start-*` for shell changes. GitHub Actions also checks ARM64 package availability and Linux configuration syntax.
 
 ## Hardware and reporting
 
