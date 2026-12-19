@@ -11,6 +11,7 @@ from pint import support
 
 ORIGIN = "http://192.168.50.1:5000"
 HEADERS = {"Origin": ORIGIN, "X-PiNT-Action": "1"}
+PING = {"mode": "ping", "target": "192.0.2.19", "generation": 2, "expected_gateway": "192.0.2.1"}
 
 
 class ActionTests(unittest.TestCase):
@@ -24,6 +25,8 @@ class ActionTests(unittest.TestCase):
                        "ip": {"ip": "192.0.2.15"}}
         self.monitor.snapshot.return_value = self.before
         self.run = self.enterContext(patch("app.connectivity.run", return_value={"hostname": "example.com"}))
+        self.gateway = self.enterContext(patch("app.connectivity.ping_gateway", return_value=PING["expected_gateway"]))
+        self.manual = self.enterContext(patch("app.connectivity.manual", return_value={"mode": "ping"}))
         self.check = self.enterContext(patch("app.releases.check"))
         self.report = self.enterContext(patch("app.support.report", return_value="local report"))
 
@@ -42,7 +45,7 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(self.post("install").status_code, 404)
         self.run.assert_not_called()
 
-    def test_cannot_supply_destinations_or_other_fields(self):
+    def test_cannot_override_gateway_dns_or_other_fields(self):
         for action, data in (("connectivity", {"gateway": "192.0.2.1"}), ("connectivity", {"dns": "8.8.8.8"}),
                              ("updates", {"url": "https://untrusted.test"}), ("support", {"logs": True}),
                              ("support", [])):
@@ -85,6 +88,88 @@ class ActionTests(unittest.TestCase):
         self.clock.return_value += 5
         self.assertEqual(self.post(data={"hostname": "test.example"}).status_code, 200)
         self.run.assert_called_with(self.before, "test.example")
+
+    def test_snapshot_advertises_eligible_gateway_without_probing(self):
+        for gateway in ("192.0.2.1", None):
+            self.gateway.return_value = gateway
+            response = self.client.get("/api/snapshot")
+            self.assertEqual(response.json, {**self.before, "ping_gateway": gateway})
+            self.gateway.assert_called_with(self.before)
+        self.run.assert_not_called()
+        self.manual.assert_not_called()
+
+    def test_manual_modes_use_the_displayed_session_and_selected_target(self):
+        for mode, target, gateway in (("ping", "192.0.2.19", "192.0.2.1"),
+                                      ("trace", "192.0.2.20", "192.0.2.1"),
+                                      ("nslookup", "test.example", None)):
+            with self.subTest(mode=mode):
+                self.clock.return_value += 5
+                self.gateway.return_value = gateway
+                self.manual.return_value = {"mode": mode, "target": target}
+                response = self.post(data={**PING, "mode": mode, "target": target, "expected_gateway": gateway})
+                self.assertEqual(response.json, self.manual.return_value)
+                before, selected, destination, current = self.manual.call_args.args
+                self.assertEqual((before, selected, destination), (self.before, mode, target))
+                self.assertTrue(current())
+        self.run.assert_not_called()
+
+    def test_manual_requests_require_exact_fields_and_types(self):
+        missing = [{k: v for k, v in PING.items() if k != key} for key in PING]
+        invalid = [{"mode": "other"}, {"mode": []}, {"target": 1}, {"generation": True},
+                   {"generation": 2.0}, {"generation": "2"}, {"expected_gateway": False},
+                   {"hostname": "test.example"}]
+        for data in missing + [{**PING, **change} for change in invalid]:
+            with self.subTest(data=data):
+                self.clock.return_value += 5
+                self.assertEqual(self.post(data=data).status_code, 400)
+        self.manual.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_manual_requests_share_origin_lock_and_cooldown(self):
+        self.assertEqual(self.post(data=PING, headers={"Origin": ORIGIN}).status_code, 403)
+        headers = {**HEADERS, "Origin": "http://other.test:5000"}
+        self.assertEqual(self.post(data=PING, headers=headers).status_code, 403)
+        with app._action_lock:
+            self.assertEqual(self.post(data=PING).status_code, 429)
+        self.assertEqual(self.post(data=PING).status_code, 200)
+        self.assertEqual(self.post().status_code, 429)
+        self.assertEqual(self.post(data={**PING, "mode": "trace"}).status_code, 429)
+        self.manual.assert_called_once()
+        self.run.assert_not_called()
+
+    def test_stale_generation_or_gateway_prevents_manual_probe(self):
+        for changes in ({"generation": 1}, {"expected_gateway": "192.0.2.2"}, {"expected_gateway": None}):
+            self.clock.return_value += 5
+            self.assertEqual(self.post(data={**PING, **changes}).status_code, 409)
+        self.manual.assert_not_called()
+
+    def test_trace_checks_session_in_flight_and_discards_stale_results(self):
+        def trace(before, mode, target, current):
+            self.assertTrue(current())
+            self.monitor.snapshot.return_value = after
+            self.assertFalse(current())
+            return {"trace": ["stale result"]}
+
+        self.manual.side_effect = trace
+        changes = (({"generation": 3}, {}), ({"link": "down"}, {}), ({"status": "degraded"}, {}),
+                   ({"network_manager": "starting"}, {}), ({}, {"ip": "192.0.2.16"}))
+        for health, ip in changes:
+            self.clock.return_value += 5
+            self.monitor.snapshot.return_value = self.before
+            after = {"health": {**self.before["health"], **health}, "ip": {**self.before["ip"], **ip}}
+            response = self.post(data={**PING, "mode": "trace"})
+            self.assertEqual(response.status_code, 409)
+            self.assertNotIn("trace", response.json)
+        self.assertEqual(self.manual.call_count, len(changes))
+
+    def test_manual_validation_and_stale_session_errors(self):
+        self.manual.side_effect = ValueError("Enter one IPv4 address.")
+        response = self.post(data={**PING, "target": "not an address"})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json["error"], "Enter one IPv4 address.")
+        self.clock.return_value += 5
+        self.manual.side_effect = RuntimeError("Ethernet changed.")
+        self.assertEqual(self.post(data={**PING, "mode": "trace"}).status_code, 409)
 
     def test_update_check_offline_then_retry(self):
         available = {"current": app.VERSION, "latest": "1.0", "available": True}

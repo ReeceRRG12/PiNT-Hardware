@@ -74,9 +74,24 @@ def preview():
         if request.method != "POST":
             return None
         if request.path == "/api/connectivity":
-            return {"gateway": {"sent": 3, "received": 3, "loss_percent": 0, "latency_ms": 1.2, "status": "ok"},
-                    "dns": {"latency_ms": 6.3, "status": "ok", "addresses": ["192.0.2.88"]},
-                    "hostname": (request.get_json(silent=True) or {}).get("hostname", "example.com")}
+            data = request.get_json(silent=True) or {}
+            ping = {"sent": 3, "received": 3, "loss_percent": 0, "latency_ms": 1.2, "status": "ok"}
+            dns = {"latency_ms": 6.3, "status": "ok", "addresses": ["192.0.2.88"]}
+            if "mode" not in data:
+                return {"gateway": ping, "dns": dns, "hostname": data.get("hostname", "example.com")}
+            target = data.get("target")
+            if data["mode"] == "ping":
+                return {"mode": "ping", "target": target, "ping": ping}
+            if data["mode"] == "nslookup":
+                return {"mode": "nslookup", "target": target, "server": "192.0.2.8", "dns": dns}
+            if data["mode"] == "trace":
+                hops = [
+                    {"ttl": 1, "address": "192.0.2.1", "status": "hop", "latency_ms": None},
+                    {"ttl": 2, "address": None, "status": "timeout", "latency_ms": None},
+                    {"ttl": 3, "address": target, "status": "reached", "latency_ms": 8.4},
+                ]
+                return {"mode": "trace", "target": target, "trace": {"status": "reached", "hops": hops}}
+            return {"error": "Unknown preview test."}, 400
         if request.path == "/api/updates":
             return {"current": app.VERSION, "latest": app.VERSION, "available": False}
         if request.path == "/api/support":

@@ -54,12 +54,23 @@
         <section id="ip" aria-labelledby="tab-ip">Reading the current port…</section>
         <section id="interface" aria-labelledby="tab-interface" hidden>
             <article id="network-test" class="wide">
-                <h2>Network test · eth0</h2>
-                <p class="explain" id="test-explain">Ping the gateway and look up a DNS name. Use only on authorised networks, even in passive mode.</p>
+                <h2>Network tests · eth0</h2>
+                <div class="tools" role="group" aria-label="Network test">
+                    <button type="button" id="tool-ping" aria-pressed="true">Ping</button>
+                    <button type="button" id="tool-trace" aria-pressed="false">Traceroute</button>
+                    <button type="button" id="tool-nslookup" aria-pressed="false">NSlookup</button>
+                    <button type="button" id="tool-combined" aria-pressed="false">Gateway + DNS</button>
+                </div>
+                <p class="explain" id="test-explain">Send up to three pings. Only test authorised networks.</p>
                 <div class="test-form">
-                    <label for="test-hostname">DNS name</label>
-                    <input id="test-hostname" value="example.com" maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" aria-describedby="test-explain">
-                    <button id="run-test" type="button" class="action primary" disabled>Run test</button>
+                    <div class="target-head">
+                        <label id="test-label" for="ping-target">IPv4 address</label>
+                        <button type="button" id="fill-gateway" hidden>Use gateway</button>
+                    </div>
+                    <input id="ping-target" placeholder="Enter an IPv4 address" maxlength="15" autocomplete="off" inputmode="decimal" spellcheck="false" aria-describedby="test-explain">
+                    <input id="trace-target" placeholder="Enter an IPv4 address" maxlength="15" autocomplete="off" inputmode="decimal" spellcheck="false" aria-describedby="test-explain" hidden>
+                    <input id="test-hostname" value="example.com" maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url" aria-describedby="test-explain" hidden>
+                    <button id="run-test" type="button" class="action primary" disabled>Ping</button>
                 </div>
                 <p id="test-status" class="feedback" role="status"></p>
                 <div id="test-results"></div>

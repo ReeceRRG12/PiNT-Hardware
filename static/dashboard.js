@@ -316,58 +316,160 @@ function feedback(id, text, state = '') {
     if (target.textContent !== text) target.textContent = text;
 }
 
+const tools = {
+    ping: {input: 'ping-target', label: 'Ping', hint: 'Send up to three pings.', progress: 'Pinging…'},
+    trace: {input: 'trace-target', label: 'Trace', hint: 'Trace up to 12 hops.', progress: 'Tracing the route… Allow up to 15 seconds.'},
+    nslookup: {input: 'test-hostname', label: 'Look up', hint: 'Look up IPv4 records using wired DNS.', progress: 'Looking up the name…'},
+    combined: {input: 'test-hostname', label: 'Run test', hint: 'Ping the gateway and look up a DNS name.', progress: 'Checking the gateway and DNS…'}
+};
+const targets = ['ping-target', 'trace-target', 'test-hostname'];
+let testMode = 'ping';
 let testController = null;
-function syncTest(next) {
-    const linked = next?.health?.link === 'up';
-    if (!linked || next.health.generation !== snapshot?.health.generation ||
-        snapshot?.health.link !== 'up' || next.session.age_seconds < snapshot.session.age_seconds) {
-        testController?.abort();
-        testController = null;
-        byId('test-results').replaceChildren();
-        feedback('test-status', linked ? '' : 'Connect Ethernet to run a test.');
-    }
-    byId('run-test').disabled = !linked || testController !== null;
+
+function unavailable(data) {
+    if (data?.health.link !== 'up') return 'Connect Ethernet to run a test.';
+    if (data.health.status !== 'ok' || data.health.network_manager !== 'ok' ||
+        !data.ip?.ip || data.ip.ip === 'Unknown') return 'Waiting for Ethernet readings…';
+    return '';
 }
 
-function testResults({gateway, dns, hostname}) {
-    const latency = ms => Number.isFinite(ms) ? ms.toFixed(1) + ' ms' : null;
-    const panel = element('div', '');
-    const resolver = element('div', '');
-    const gatewayStatus = {ok: 'Reachable', partial: 'Partial loss', timeout: 'No reply',
-                           unavailable: 'Unavailable', error: 'Test failed'};
-    const dnsStatus = {ok: dns.addresses.length ? 'Resolved' : 'No IPv4 records',
-                       nxdomain: 'Name not found', timeout: 'No reply',
-                       unavailable: 'Unavailable', error: 'Lookup failed'};
-    panel.append(element('h3', '', 'Gateway'),
-        field('Status', gatewayStatus[gateway.status], gateway.status === 'ok' ? 'green' : 'amber'));
-    if (gateway.sent > 0) {
-        panel.append(field('Replies', gateway.received + ' of ' + gateway.sent),
-            field('Packet loss', Number.isFinite(gateway.loss_percent) ? gateway.loss_percent + '%' : null),
-            field('Mean latency', latency(gateway.latency_ms)));
+function testControls(data) {
+    const busy = testController !== null;
+    byId('run-test').disabled = busy || Boolean(unavailable(data));
+    for (const mode of Object.keys(tools)) byId('tool-' + mode).disabled = busy;
+    for (const id of targets) byId(id).readOnly = busy;
+    const fill = byId('fill-gateway');
+    const gateway = data?.ping_gateway;
+    const usingGateway = gateway && byId('ping-target').value === gateway;
+    fill.hidden = testMode !== 'ping';
+    fill.disabled = busy || !gateway || usingGateway;
+    fill.textContent = !gateway ? 'No gateway' : usingGateway ? 'Using gateway' : 'Use gateway';
+}
+
+function clearTest(data) {
+    byId('test-results').replaceChildren();
+    feedback('test-status', unavailable(data));
+    testControls(data);
+}
+
+function syncTest(next) {
+    const changed = unavailable(next) || unavailable(snapshot) ||
+        next.health.generation !== snapshot.health.generation ||
+        next.session.age_seconds < snapshot.session.age_seconds ||
+        next.ip.ip !== snapshot.ip.ip || next.ping_gateway !== snapshot.ping_gateway;
+    if (changed || next.ip.dns?.join() !== snapshot.ip.dns?.join()) {
+        testController?.abort();
+        testController = null;
+        if (changed) {
+            byId('ping-target').value = next?.ping_gateway || '';
+            byId('trace-target').value = '';
+        }
+        clearTest(next);
     }
-    resolver.append(element('h3', '', 'DNS'),
-        field('Name', hostname),
-        field('Status', dnsStatus[dns.status], dns.status === 'ok' && dns.addresses.length ? 'green' : 'amber'),
+}
+
+for (const [mode, tool] of Object.entries(tools)) {
+    byId('tool-' + mode).addEventListener('click', () => {
+        if (testController || mode === testMode) return;
+        byId('tool-' + testMode).setAttribute('aria-pressed', 'false');
+        testMode = mode;
+        byId('tool-' + mode).setAttribute('aria-pressed', 'true');
+        byId('test-explain').textContent = tool.hint + ' Only test authorised networks.';
+        byId('test-label').setAttribute('for', tool.input);
+        byId('test-label').textContent = tool.input === 'test-hostname' ? 'DNS name' : 'IPv4 address';
+        for (const id of targets) byId(id).hidden = id !== tool.input;
+        byId('run-test').textContent = tool.label;
+        clearTest(snapshot);
+    });
+}
+
+byId('fill-gateway').addEventListener('click', () => {
+    if (testController || !snapshot?.ping_gateway) return;
+    byId('ping-target').value = snapshot.ping_gateway;
+    clearTest(snapshot);
+});
+for (const id of targets) {
+    byId(id).addEventListener('input', () => clearTest(snapshot));
+    byId(id).addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.isComposing) byId('run-test').click();
+    });
+}
+
+const latency = ms => Number.isFinite(ms) ? ms.toFixed(1) + ' ms' : null;
+
+function pingPanel(title, ping) {
+    const panel = element('div', '');
+    const statuses = {ok: 'Reachable', partial: 'Partial loss', timeout: 'No reply',
+                      unavailable: 'Unavailable', error: 'Test failed'};
+    panel.append(element('h3', '', title),
+        field('Status', statuses[ping.status], ping.status === 'ok' ? 'green' : 'amber'));
+    if (ping.sent > 0) {
+        panel.append(field('Replies', ping.received + ' of ' + ping.sent),
+            field('Packet loss', Number.isFinite(ping.loss_percent) ? ping.loss_percent + '%' : null),
+            field('Mean latency', latency(ping.latency_ms)));
+    }
+    return panel;
+}
+
+function dnsPanel(hostname, dns, server) {
+    const panel = element('div', '');
+    const statuses = {ok: dns.addresses.length ? 'Resolved' : 'No IPv4 records',
+                      nxdomain: 'Name not found', timeout: 'No reply',
+                      unavailable: server === null ? 'No wired DNS server' : 'Unavailable', error: 'Lookup failed'};
+    panel.append(element('h3', '', server === undefined ? 'DNS' : 'NSlookup'), field('Name', hostname));
+    if (server) panel.append(field('Server', server));
+    panel.append(field('Status', statuses[dns.status], dns.status === 'ok' && dns.addresses.length ? 'green' : 'amber'),
         field('Lookup time', latency(dns.latency_ms)));
-    if (dns.addresses.length) resolver.append(field('IPv4', dns.addresses.join(', ')));
-    byId('test-results').replaceChildren(panel, resolver);
+    if (dns.addresses.length) panel.append(field('IPv4', dns.addresses.join(', ')));
+    return panel;
+}
+
+function tracePanel(target, trace) {
+    const panel = element('div', '');
+    const statuses = {reached: 'Destination reached', limit: 'Trace limit reached',
+                      unreachable: 'Unreachable', error: 'Trace failed'};
+    panel.append(element('h3', '', 'Traceroute · ' + target),
+        field('Status', statuses[trace.status], trace.status === 'reached' ? 'green' : 'amber'));
+    for (const hop of trace.hops) {
+        const row = element('div', 'hop');
+        const detail = {timeout: 'No reply', unreachable: 'Unreachable', hop: 'Router',
+                        reached: latency(hop.latency_ms) || 'Reached'};
+        row.append(element('span', 'dim', hop.ttl), element('span', '', hop.address || '·'),
+            element('span', hop.status === 'reached' ? 'green' : 'dim', detail[hop.status]));
+        panel.append(row);
+    }
+    return panel;
+}
+
+function testResults(result) {
+    const panels = [];
+    if (result.ping) panels.push(pingPanel('Ping · ' + result.target, result.ping));
+    if (result.trace) panels.push(tracePanel(result.target, result.trace));
+    if (result.gateway) panels.push(pingPanel('Gateway', result.gateway));
+    if (result.dns) panels.push(dnsPanel(result.target || result.hostname, result.dns, result.server));
+    byId('test-results').replaceChildren(...panels);
 }
 
 byId('run-test').addEventListener('click', async () => {
-    if (testController || snapshot?.health.link !== 'up') return;
-    const hostname = byId('test-hostname').value.trim();
+    if (testController || unavailable(snapshot)) return;
+    const tool = tools[testMode];
+    const input = byId(tool.input);
+    const target = input.value.trim();
     byId('test-results').replaceChildren();
-    if (!hostname) {
-        feedback('test-status', 'Enter a DNS name to test.', 'error');
-        byId('test-hostname').focus();
+    if (!target) {
+        feedback('test-status', tool.input === 'test-hostname' ? 'Enter a DNS name to test.' : 'Enter an IPv4 address.', 'error');
+        input.focus();
         return;
     }
+    const body = testMode === 'combined' ? {hostname: target} : {
+        mode: testMode, target, generation: snapshot.health.generation, expected_gateway: snapshot.ping_gateway
+    };
     const current = new AbortController();
     testController = current;
-    byId('run-test').disabled = true;
-    feedback('test-status', 'Checking the gateway and DNS…');
+    testControls(snapshot);
+    feedback('test-status', tool.progress);
     try {
-        const result = await action('connectivity', {hostname}, current);
+        const result = await action('connectivity', body, current);
         if (current !== testController) return;
         testResults(result);
         feedback('test-status', 'Test completed at ' + new Date().toLocaleTimeString('en-GB'));
@@ -376,7 +478,7 @@ byId('run-test').addEventListener('click', async () => {
     } finally {
         if (current === testController) {
             testController = null;
-            byId('run-test').disabled = false;
+            testControls(snapshot);
         }
     }
 });

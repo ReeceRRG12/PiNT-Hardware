@@ -31,9 +31,11 @@ async function dashboard(storage = new Map()) {
     const actions = {};
     const blobs = new Map();
     nodes['test-hostname'].value = 'example.com';
+    nodes['ping-target'].value = nodes['trace-target'].value = '';
     const api = {
-        health: {status: 'ok', version: '0.6', link: 'up', active: false, generation: 1, now: 200,
+        health: {status: 'ok', version: '0.7', link: 'up', active: false, generation: 1, now: 200, network_manager: 'ok',
                  listeners: {lldp: 'running', cdp: 'running', mdns: 'running'}},
+        ping_gateway: '192.0.2.1',
         session: {age_seconds: 124, rx_errors: null, tx_errors: 0, rx_dropped: 0, tx_dropped: 1,
                   samples: [{rx_bps: 1, tx_bps: 2}, {rx_bps: null, tx_bps: 8}, {rx_bps: 0, tx_bps: 1}]},
         ip: {dhcp_enabled: null, ip: '192.0.2.10'},
@@ -228,9 +230,90 @@ const result = {
     dns: {status: 'ok', latency_ms: 8.9, addresses: ['192.0.2.5', '192.0.2.6']}
 };
 
+test('Ping uses the wired gateway by default and preserves edits until the network changes', async () => {
+    const {api, nodes, actions, posts, show, refresh} = await dashboard();
+    show('interface');
+    const input = nodes['ping-target'];
+    assert.equal(input.value, '192.0.2.1');
+    assert.equal(nodes['fill-gateway'].disabled, true);
+    input.value = '192.0.2.7';
+    input.input();
+    await refresh();
+    assert.equal(input.value, '192.0.2.7');
+    assert.equal(nodes['fill-gateway'].disabled, false);
+    assert.deepEqual(posts, []);
+    actions['/api/connectivity'] = () => ({mode: 'ping', target: '192.0.2.7', ping: result.gateway});
+    await nodes['run-test'].click();
+    assert.deepEqual(posts[0].body, {mode: 'ping', target: '192.0.2.7', generation: 1, expected_gateway: '192.0.2.1'});
+    assert.match(nodes['test-results'].textContent, /Ping · 192.0.2.7.*Partial loss.*2 of 3/);
+    assert.doesNotMatch(nodes['test-results'].textContent, /DNS/);
+    nodes['fill-gateway'].click();
+    assert.equal(input.value, '192.0.2.1');
+    assert.equal(nodes['test-results'].textContent, '');
+    api.ping_gateway = '192.0.2.254';
+    await refresh();
+    assert.equal(input.value, '192.0.2.254');
+    api.health.generation++;
+    api.ping_gateway = null;
+    await refresh();
+    assert.equal(input.value, '');
+    await nodes['run-test'].click();
+    assert.equal(posts.length, 1);
+    assert.match(nodes['test-status'].textContent, /IPv4/);
+    input.value = '192.0.2.7';
+    await nodes['run-test'].click();
+    assert.equal(posts[1].body.expected_gateway, null);
+});
+
+test('Traceroute distinguishes silent hops, limits and destinations, and NSlookup only requests DNS', async () => {
+    const {nodes, actions, posts} = await dashboard();
+    nodes['tool-trace'].click();
+    assert.equal(nodes['trace-target'].hidden, false);
+    assert.equal(nodes['ping-target'].hidden, true);
+    const target = '203.0.113.1';
+    nodes['trace-target'].value = target;
+    const trace = {status: 'limit', hops: [
+        {ttl: 1, address: '192.0.2.1', status: 'hop'}, {ttl: 2, address: null, status: 'timeout'}
+    ]};
+    actions['/api/connectivity'] = () => ({mode: 'trace', target, trace});
+    await nodes['run-test'].click();
+    assert.equal(posts[0].body.mode, 'trace');
+    assert.equal(posts[0].body.target, target);
+    assert.match(nodes['test-results'].textContent, /Trace limit reached.*192.0.2.1.*No reply/);
+    trace.status = 'reached';
+    trace.hops.push({ttl: 3, address: target, status: 'reached', latency_ms: 5.2});
+    await nodes['run-test'].click();
+    assert.match(nodes['test-results'].textContent, /Destination reached.*3 203.0.113.1 5.2 ms/);
+    nodes['tool-nslookup'].click();
+    assert.equal(nodes['test-results'].textContent, '');
+    assert.equal(nodes['test-hostname'].hidden, false);
+    actions['/api/connectivity'] = () => ({target: 'example.com', server: '192.0.2.8', dns: result.dns});
+    await nodes['run-test'].click();
+    assert.deepEqual(posts[2].body, {mode: 'nslookup', target: 'example.com', generation: 1, expected_gateway: '192.0.2.1'});
+    assert.match(nodes['test-results'].textContent, /Server 192.0.2.8.*Resolved.*192.0.2.5, 192.0.2.6/);
+    assert.doesNotMatch(nodes['test-results'].textContent, /Gateway|Ping/);
+});
+
+test('a changed gateway discards an in-flight result even within a single cable session', async () => {
+    const {nodes, api, posts, actions, refresh} = await dashboard();
+    let complete;
+    actions['/api/connectivity'] = () => new Promise(resolve => { complete = resolve; });
+    const running = nodes['run-test'].click();
+    assert.equal(nodes['tool-trace'].disabled, true);
+    api.ping_gateway = '192.0.2.2';
+    await refresh();
+    assert.equal(posts[0].options.signal.aborted, true);
+    complete({mode: 'ping', target: '192.0.2.1', ping: result.gateway});
+    await running;
+    assert.equal(nodes['test-results'].textContent, '');
+    assert.equal(nodes['ping-target'].value, '192.0.2.2');
+    assert.equal(nodes['run-test'].disabled, false);
+});
+
 test('network tests run only on request and clear results on a new connection', async () => {
     const {api, nodes, actions, posts, show, refresh} = await dashboard();
     show('interface');
+    nodes['tool-combined'].click();
     nodes['test-hostname'].value = ' studio.example ';
     await refresh();
     assert.equal(nodes['test-hostname'].value, ' studio.example ');
@@ -259,6 +342,7 @@ test('network tests run only on request and clear results on a new connection', 
 
 test('late results after a cable change cannot replace current results', async () => {
     const {nodes, actions, posts, refresh, api} = await dashboard();
+    nodes['tool-combined'].click();
     let complete;
     actions['/api/connectivity'] = () => new Promise(resolve => { complete = resolve; });
     const running = nodes['run-test'].click();
@@ -277,6 +361,7 @@ test('late results after a cable change cannot replace current results', async (
 
 test('invalid DNS input, timeouts and absent data never become positive results', async () => {
     const {nodes, actions, posts} = await dashboard();
+    nodes['tool-combined'].click();
     nodes['test-hostname'].value = ' ';
     await nodes['run-test'].click();
     assert.equal(posts.length, 0);

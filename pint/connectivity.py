@@ -1,6 +1,6 @@
-"""On-demand checks of the gateway and DNS supplied on the current Ethernet link."""
+"""On-demand diagnostics restricted to a healthy, current Ethernet link."""
 
-from ipaddress import IPv4Address
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 import os
 import re
 import secrets
@@ -10,12 +10,15 @@ import time
 
 from scapy.layers.dns import DNS, DNSQR
 
+from . import trace
 from .network import IFACE
 
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 _COUNTS = re.compile(r"(\d+) packets transmitted, (\d+) received")
 _TIMES = re.compile(r"rtt min/avg/max/\w+ = [\d.]+/(\d+(?:\.\d+)?)/")
+_HOTSPOT = IPv4Network("192.168.50.0/24")
+_STALE = "Ethernet changed. Try again."
 
 
 def _hostname(name):
@@ -28,27 +31,34 @@ def _hostname(name):
     raise ValueError("Enter an ASCII hostname such as example.com, without an IP address or URL.")
 
 
-def _ipv4(value):
+def _ipv4(value, wired=None):
     if not isinstance(value, str):
         return None
     try:
         ip = IPv4Address(value)
     except ValueError:
         return None
-    if ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_unspecified:
+    if (ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local
+            or ip.packed[0] == 0 or ip in _HOTSPOT):
         return None
+    if wired is not None:
+        network = wired.network
+        # Both ends of a /31 are hosts. Don't guess the prefix of a remote subnet.
+        if ip == wired.ip or (network.prefixlen < 31 and
+                              ip in (network.network_address, network.broadcast_address)):
+            return None
     return str(ip)
 
 
-def _ping(gateway):
+def _ping(address):
     result = {"status": "unavailable", "sent": 0, "received": 0, "loss_percent": None, "latency_ms": None}
-    if not gateway:
+    if not address:
         return result
     result["status"] = "error"
     try:
         process = subprocess.run(
             ["ping", "-4", "-n", "-q", "-I", IFACE, "-c", "3", "-i", "0.3",
-             "-W", "1", "-w", "2", gateway],
+             "-W", "1", "-w", "2", address],
             env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True, timeout=3,
         )
     except subprocess.TimeoutExpired:
@@ -131,26 +141,78 @@ def _resolve(server, source, hostname):
     return result
 
 
-def run(snapshot, hostname="example.com"):
-    """Probe only destinations supplied by the monitor. Never use the OS resolver."""
-    name = _hostname(hostname)
+def _wired(snapshot):
+    """Validate the source once, using only this session's Ethernet data."""
     health = snapshot.get("health", {})
     config = snapshot.get("ip", {})
     source = _ipv4(config.get("ip"))
     stamp = health.get("now")
-    gateway = server = None
-    if (source and health.get("link") == "up" and snapshot.get("interface", {}).get("link") == "up"
-            and health.get("status") == "ok" and health.get("network_manager") == "ok"
-            and isinstance(stamp, (int, float)) and 0 <= time.time() - stamp <= 5):
-        gateway = _ipv4(config.get("gateway"))
-        if gateway == source:
-            gateway = None
-        for value in config.get("dns") or []:
-            candidate = _ipv4(value)
-            if candidate and candidate != source:
-                server = candidate
-                break
+    if (not source or health.get("link") != "up" or snapshot.get("interface", {}).get("link") != "up"
+            or health.get("status") != "ok" or health.get("network_manager") != "ok"
+            or not isinstance(stamp, (int, float)) or not 0 <= time.time() - stamp <= 5):
+        return None
+    mask = config.get("subnet", 32)
+    if not isinstance(mask, (int, str)):
+        return None
+    try:
+        wired = IPv4Interface((source, mask))
+    except ValueError:
+        return None
+    network = wired.network
+    if network.prefixlen < 31 and wired.ip in (network.network_address, network.broadcast_address):
+        return None
+    return wired
+
+
+def ping_gateway(snapshot):
+    """Return the eligible gateway address without sending any packets."""
+    wired = _wired(snapshot)
+    return _ipv4(snapshot["ip"].get("gateway"), wired) if wired else None
+
+
+def _dns_server(snapshot, wired):
+    for value in snapshot["ip"].get("dns") or []:
+        server = _ipv4(value, wired)
+        if server:
+            return server
+
+
+def manual(snapshot, mode, target, current):
+    """Run one user-requested Ethernet test, with no automatic name lookups."""
+    if mode not in ("ping", "trace", "nslookup"):
+        raise ValueError("Select Ping, Traceroute or NSlookup.")
+    wired = _wired(snapshot)
+    if not wired or not current():
+        raise RuntimeError(_STALE)
+    if mode == "nslookup":
+        name = _hostname(target)
+        server = _dns_server(snapshot, wired)
+        result = {"mode": mode, "target": name, "server": server,
+                  "dns": _resolve(server, str(wired.ip), name)}
+    else:
+        address = _ipv4(target, wired)
+        if not address:
+            raise ValueError("Enter one unicast IPv4 address outside the PiNT hotspot, excluding this Pi.")
+        if mode == "ping":
+            data = _ping(address)
+        else:
+            data = trace.run(address, current)
+            if data.get("status") == "changed":
+                raise RuntimeError(_STALE)
+        result = {"mode": mode, "target": address, mode: data}
+    if not current():
+        raise RuntimeError(_STALE)
+    return result
+
+
+def run(snapshot, hostname="example.com"):
+    """Probe only destinations supplied by the monitor. Never use the OS resolver."""
+    name = _hostname(hostname)
+    wired = _wired(snapshot)
+    source = str(wired.ip) if wired else None
+    gateway = _ipv4(snapshot["ip"].get("gateway"), wired) if wired else None
+    server = _dns_server(snapshot, wired) if wired else None
     gateway_result = _ping(gateway)
-    if server and not 0 <= time.time() - stamp <= 5:
+    if server and not 0 <= time.time() - snapshot["health"]["now"] <= 5:
         server = None
     return {"gateway": gateway_result, "dns": _resolve(server, source, name), "hostname": name}

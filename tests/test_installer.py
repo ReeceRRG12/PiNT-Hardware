@@ -335,7 +335,8 @@ fi
         for name in ("installer/install.py", "installer/check.py", "installer/update.py", "installer/hotspot.py",
                      "installer/admin.html", "pint/releases.py", "pint/VERSION", "install.sh", "config/pint.service",
                      "kiosk/install.sh", "app.py", "static/dashboard.js",
-                     "templates/index.html", "pint/discovery.py", "requirements.txt"):
+                     "templates/index.html", "pint/discovery.py", "pint/connectivity.py", "pint/trace.py",
+                     "requirements.txt"):
             self.assertIn(name, names)
         self.assertFalse(any(".git" in name or "__pycache__" in name for name in names))
 

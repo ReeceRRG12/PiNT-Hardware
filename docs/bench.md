@@ -1,8 +1,21 @@
 # PiNT bench checklist
 
+## v0.7 preview
+
+**Checked off the Pi on 19 December 2026.** The [setup prompt](../README.md#set-up-with-codex-or-claude) and the manual command use the same published v0.6 bootstrap. A dry run with the downloaded release and a stand-in for sudo verified both modes, interactive input and download failures. A mock SSH transfer included the v0.7 runtime and forwarded the selected mode. No live installation or network tests were run.
+
+All 140 Python tests passed on both 3.11 and 3.13, along with 15 dashboard tests and ShellCheck. Chrome exercised all four Link tools through the Flask API with simulated ping and DNS replies at 320×480, 390×844, 820×1024 and 1180×940. The [README screenshots](../README.md#screenshots) use the local preview.
+
+**Next checks on hardware**
+
+1. Try the prompt with Codex and Claude separately, starting each trial with a freshly imaged spare card. For the local preview choose v0.7. Check that an existing installation or a changed SSH key stops setup. Keep passwords and terminal output private.
+2. Confirm the expected version, `pint-check`, phone access, Settings and the optional unplugged boot. Keep the existing v0.6 card for recovery.
+3. On an authorised test network, compare the Ping default with the wired gateway. Try a second known host, restore the gateway, then check a port without a gateway. Moving ports should clear old results.
+4. Trace one known route and check the Pi's iputils output against the hop list. A silent hop should leave later replies visible. Compare NSlookup with a known local IPv4 record, then try a missing name and a port without DNS.
+
 ## v0.6 release checks on 19 December 2026
 
-The headless Pi 4 Model B on Trixie arm64 is running v0.6 in passive mode. Its v0.5 app and Python environment are retained for offline rollback. The regular HTTP dashboard has no privileged API. The [v0.7 installation prompt](roadmap.md) is a later idea.
+The headless Pi 4 Model B on Trixie arm64 is running v0.6 in passive mode. Its v0.5 app and Python environment are retained for offline rollback. The regular HTTP dashboard has no privileged API.
 
 | Live test | Result |
 | --- | --- |

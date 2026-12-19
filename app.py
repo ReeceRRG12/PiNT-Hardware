@@ -211,6 +211,54 @@ _next_run = {}
 _delays = {"connectivity": 5, "updates": 30, "support": 5}
 
 
+def _valid_request(action, data):
+    if not isinstance(data, dict):
+        return False
+    if action != "connectivity":
+        return not data
+    if set(data) <= {"hostname"}:
+        return True  # v0.6 gateway and DNS check
+    return (set(data) == {"mode", "target", "generation", "expected_gateway"}
+            and data["mode"] in ("ping", "trace", "nslookup")
+            and isinstance(data["target"], str)
+            and type(data["generation"]) is int
+            and (data["expected_gateway"] is None or isinstance(data["expected_gateway"], str)))
+
+
+def _network_test(data):
+    before = monitor.snapshot()
+    if before["health"]["link"] != "up":
+        return jsonify(error="Connect Ethernet to run this test."), 409
+    if before["health"]["status"] != "ok" or before["health"]["network_manager"] != "ok":
+        return jsonify(error="Waiting for current Ethernet readings. Try again shortly."), 409
+
+    def current():
+        after = monitor.snapshot()
+        return (before["health"]["generation"] == after["health"]["generation"]
+                and before["ip"] == after["ip"] and after["health"]["link"] == "up"
+                and after["health"]["status"] == "ok" and after["health"]["network_manager"] == "ok")
+
+    if "mode" in data:
+        # The phone may still be showing the gateway from a previous port.
+        if (data["generation"] != before["health"]["generation"]
+                or data["expected_gateway"] != connectivity.ping_gateway(before)):
+            return jsonify(error="Ethernet changed. Check the target and try again."), 409
+        try:
+            result = connectivity.manual(before, data["mode"], data["target"], current)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except RuntimeError:
+            return jsonify(error="Ethernet changed. Check the target and try again."), 409
+    else:
+        try:
+            result = connectivity.run(before, data.get("hostname", "example.com"))
+        except ValueError:
+            return jsonify(error="Enter a DNS name such as example.com, without an IP address or URL."), 400
+    if not current():
+        return jsonify(error="Ethernet changed during the test. Run it again."), 409
+    return jsonify(result)
+
+
 @app.post("/api/<action>")
 def action_request(action):
     if action not in _delays:
@@ -222,8 +270,7 @@ def action_request(action):
             or request.headers.get("X-PiNT-Action") != "1" or not request.is_json):
         return jsonify(error="Open the dashboard at its local address."), 403
     data = request.get_json(silent=True)
-    allowed = {"hostname"} if action == "connectivity" else set()
-    if not isinstance(data, dict) or set(data) - allowed:
+    if not _valid_request(action, data):
         return jsonify(error="Unexpected request fields."), 400
     if not _action_lock.acquire(blocking=False):
         return jsonify(error="Another check is running. Try again shortly."), 429
@@ -239,21 +286,7 @@ def action_request(action):
                 return jsonify(releases.check(VERSION))
             except (RuntimeError, ValueError, OSError):
                 return jsonify(error="Could not check GitHub. Check Ethernet, internet and the Pi clock."), 503
-        before = monitor.snapshot()
-        if before["health"]["link"] != "up":
-            return jsonify(error="Connect Ethernet to run this test."), 409
-        if before["health"]["status"] != "ok" or before["health"]["network_manager"] != "ok":
-            return jsonify(error="Waiting for current Ethernet readings. Try again shortly."), 409
-        try:
-            result = connectivity.run(before, data.get("hostname", "example.com"))
-        except ValueError:
-            return jsonify(error="Enter a DNS name such as example.com, without an IP address or URL."), 400
-        after = monitor.snapshot()
-        if (before["health"]["generation"] != after["health"]["generation"]
-                or before["ip"] != after["ip"] or after["health"]["link"] != "up"
-                or after["health"]["status"] != "ok"):
-            return jsonify(error="Ethernet changed during the test. Run it again."), 409
-        return jsonify(result)
+        return _network_test(data)
     finally:
         _action_lock.release()
 
@@ -282,7 +315,8 @@ def api_health():
 
 @app.get("/api/snapshot")
 def api_snapshot():
-    return jsonify(monitor.snapshot())
+    snapshot = monitor.snapshot()
+    return jsonify(**snapshot, ping_gateway=connectivity.ping_gateway(snapshot))
 
 
 @app.get("/api/neighbours")
