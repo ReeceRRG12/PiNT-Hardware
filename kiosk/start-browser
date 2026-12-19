@@ -1,0 +1,16 @@
+#!/bin/bash
+set -euo pipefail
+# A degraded listener or unplugged cable must not hide the diagnostics.
+for ((attempt=0; attempt<30; attempt++)); do
+    if xdpyinfo >/dev/null 2>&1 &&
+        health=$(curl --noproxy '*' -s --max-time 2 http://127.0.0.1:5000/api/health) &&
+        [[ $health == *'"status"'* ]]; then
+        exec dbus-run-session -- /usr/bin/chromium --kiosk --no-first-run \
+            --noerrdialogs --disable-infobars --disable-background-networking \
+            --window-size=320,480 --window-position=0,0 --ozone-platform=x11 \
+            http://127.0.0.1:5000/
+    fi
+    sleep 1
+done
+echo 'Xorg or the PiNT dashboard is not ready. Retrying via systemd.' >&2
+exit 1

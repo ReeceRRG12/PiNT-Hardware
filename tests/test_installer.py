@@ -1,0 +1,256 @@
+"""Exercise the real release files and SSH bundle, without sudo or network access."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from installer import install as setup
+
+
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name).resolve()
+        locations = dict(PREFIX="opt/pint", PROFILE="etc/nm/pint-hotspot.nmconnection",
+                         ENV="etc/pint/pint.env", SYSTEMD="etc/systemd/system",
+                         BACKUPS="var/backups/pint")
+        for name, item in locations.items():
+            self.override(name, self.root / item)
+        self.run = self.override("run", Mock())
+        self.ready = self.override("wait_for_monitor", Mock())
+        self.hotspot = self.override("wait_for_hotspot", Mock())
+        self.override("output", Mock(return_value="inet 192.168.50.1/24 brd 192.168.50.255"))
+
+    def override(self, name, value):
+        change = patch.object(setup, name, value)
+        self.addCleanup(change.stop)
+        return change.start()
+
+    def test_staged_release_is_complete_before_switch(self):
+        build = setup.stage_release()
+        for name in ("app.py", "requirements.txt", "templates/index.html", "pint/dhcp.py",
+                     "pint/network.py", "pint/discovery.py", "static/dashboard.js", "static/dashboard.css"):
+            self.assertEqual((build / name).read_bytes(), (setup.SOURCE / name).read_bytes())
+            self.assertEqual((build / name).stat().st_mode & 0o777, 0o644)
+        self.assertFalse((setup.PREFIX / "current").exists())
+        self.assertNotIn(".git", [item.name for item in build.iterdir()])
+
+    def test_venv_failure_preserves_existing_release(self):
+        old = setup.stage_release()
+        setup.point_to(old)
+        self.run.side_effect = RuntimeError("pip unavailable")
+        with self.assertRaises(RuntimeError):
+            setup.stage_release()
+        self.assertEqual((setup.PREFIX / "current").resolve(), old)
+        self.assertEqual(list(old.parent.iterdir()), [old])
+
+    def test_rerun_preserves_credentials_and_limits_release_history(self):
+        initial, secret = setup.render_config(False)
+        self.assertGreaterEqual(len(secret), 16)
+        self.assertNotIn("@PASSWORD@", initial[setup.PROFILE][0])
+        self.assertIn("method=manual", initial[setup.PROFILE][0])
+        self.assertNotIn("shared", initial[setup.PROFILE][0])
+        first = setup.stage_release()
+        setup.activate(first, initial)
+        self.assertEqual(setup.PROFILE.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=0\n")
+        self.assertEqual(setup.render_config(False), (initial, secret))
+        second = setup.stage_release()
+        setup.activate(second, setup.render_config(True)[0])
+        third = setup.stage_release()
+        setup.activate(third, setup.render_config(True)[0])
+        self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=1\n")
+        self.assertEqual((setup.BACKUPS / second.name / "pint.env").read_text(), "PINT_ACTIVE=0\n")
+        self.assertEqual((setup.PREFIX / "current").resolve(), third)
+        self.assertEqual(set(third.parent.iterdir()), {second, third})
+        self.assertNotIn(secret, str(self.run.call_args_list))
+        self.run.assert_any_call("systemctl", "enable", *setup.UNITS)
+        self.assertEqual(self.ready.call_count, 3)
+        self.assertEqual(self.hotspot.call_count, 3)
+
+    def test_failed_first_start_removes_new_configuration(self):
+        files, _ = setup.render_config(False)
+        self.ready.side_effect = RuntimeError("listener failed")
+        with redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError):
+            setup.activate(setup.stage_release(), files)
+        self.assertFalse((setup.PREFIX / "current").is_symlink())
+        self.assertFalse(any(path.exists() for path in files))
+        self.run.assert_any_call("systemctl", "disable", "--now", *setup.UNITS, check=False)
+
+    def test_failed_upgrade_restores_previous_app_and_configuration(self):
+        initial, secret = setup.render_config(False)
+        old = setup.stage_release()
+        setup.activate(old, initial)
+        self.ready.side_effect = [RuntimeError("capture failed"), None]
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, "capture failed"):
+            setup.activate(setup.stage_release(), setup.render_config(True)[0])
+        self.assertEqual((setup.PREFIX / "current").resolve(), old)
+        for path, (content, _) in initial.items():
+            self.assertEqual(path.read_text(), content)
+        self.assertEqual(self.ready.call_count, 3)
+
+    def test_route_conflict_is_detected_before_wifi_changes(self):
+        setup.check_routes([{"dst": "default"}, {"dst": "192.168.50.0/24", "dev": "wlan0"}])
+        for dst in ("192.168.0.0/16", "192.168.50.0/24", "192.168.50.128/25"):
+            with self.assertRaisesRegex(ValueError, "overlaps"):
+                setup.check_routes([{"dst": dst, "dev": "eth0"}])
+
+    def test_check_the_local_ssh_address_even_on_the_same_subnet(self):
+        setup.output.return_value = '[{"addr_info":[{"local":"192.0.2.3"}]}]'
+        setup.check_ssh("192.0.2.3")
+        with self.assertRaisesRegex(ValueError, "wired"):
+            setup.check_ssh("192.0.2.4")
+
+    def simulate_pi(self, os_name):
+        model = self.root / "proc/device-tree/model"
+        model.parent.mkdir(parents=True, exist_ok=True)
+        model.write_text("Raspberry Pi 4 Model B Rev 1.4\0")
+        for name in ("eth0", "wlan0"):
+            (self.root / "sys/class/net" / name).mkdir(parents=True, exist_ok=True)
+
+        def redirect(name):
+            path = Path(name)
+            return path if path.is_relative_to(self.root) else self.root / name.lstrip("/")
+
+        self.override("Path", redirect)
+        self.override("platform", Mock(system=lambda: "Linux",
+                                       freedesktop_os_release=lambda: {"VERSION_CODENAME": os_name}))
+        self.override("os", Mock(geteuid=lambda: 0, replace=os.replace, fchmod=os.fchmod))
+        self.override("shutil", Mock(which=lambda name: name, copyfile=setup.shutil.copyfile))
+        setup.output.side_effect = ["arm64", '[{"addr_info":[{"local":"192.0.2.15"}]}]',
+                                    '[{"dev":"eth0","dst":"192.0.2.0/24"}]']
+
+        def command(*args, **kwargs):
+            absent = args[0] == "getent" or args[:2] == ("nft", "list") or (
+                args[:2] == ("systemctl", "is-active") and args[-1] in ("hostapd", "dnsmasq", "eth0-dhcp"))
+            return subprocess.CompletedProcess(args, int(absent), stdout="GB" if args[0] == "raspi-config" else "")
+
+        self.run.side_effect = command
+
+    def test_clean_install_in_passive_mode(self):
+        self.simulate_pi("bookworm")
+        args = setup.arguments(["--ssh-address", "192.0.2.15"])
+        with patch("builtins.input", return_value="n"), redirect_stdout(io.StringIO()):
+            setup.install(args)
+        self.assertTrue((setup.PREFIX / "current" / "app.py").is_file())
+        self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=0\n")
+        self.assertNotIn("kiosk/install.sh", str(self.run.call_args_list))
+        self.assertIn("libpcap0.8", str(self.run.call_args_list))
+
+    def test_kiosk_follows_core_setup_and_requires_reboot_consent(self):
+        self.simulate_pi("bookworm")
+        args = setup.arguments(["--kiosk", "--active", "--ssh-address", "192.0.2.15"])
+        with patch("builtins.input", return_value="n"), redirect_stdout(io.StringIO()):
+            setup.install(args)
+        self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=1\n")
+        self.run.assert_called_with("bash", "kiosk/install.sh", cwd=setup.SOURCE)
+        self.assertNotIn("shutdown", str(self.run.call_args_list))
+
+    def test_unsupported_display_stops_before_installing_packages(self):
+        self.simulate_pi("trixie")
+        args = setup.arguments(["--kiosk", "--ssh-address", "192.0.2.15"])
+        with self.assertRaisesRegex(ValueError, "Bookworm"), redirect_stdout(io.StringIO()):
+            setup.install(args)
+        self.assertNotIn("apt-get", str(self.run.call_args_list))
+
+    def test_service_boundaries(self):
+        config = setup.CONFIG
+        web = (config / "pint-web.socket").read_text()
+        self.assertIn("BindToDevice=wlan0", web)
+        self.assertIn("ListenStream=192.168.50.1:5000", web)
+        app = (config / "pint.service").read_text()
+        self.assertIn("User=pint-svc", app)
+        self.assertIn("CapabilityBoundingSet=CAP_NET_RAW", app)
+        dhcp = (config / "dnsmasq.conf").read_text()
+        self.assertIn("interface=wlan0", dhcp)
+        self.assertIn("port=0", dhcp)
+        nft = (config / "firewall.nft").read_text()
+        self.assertNotIn("flush ruleset", nft)
+        self.assertIn('iifname "wlan0" drop', nft)
+        self.assertIn('oifname "wlan0" drop', nft)
+
+
+class ReadinessTests(unittest.TestCase):
+    @patch.object(setup.time, "sleep")
+    @patch.object(setup, "output")
+    def test_wait_for_our_own_dhcp_listener(self, output, sleep):
+        web = "LISTEN 0 128 192.168.50.1%wlan0:5000"
+        output.side_effect = [
+            "52", "dnsmasq,pid=152,fd=6", web,
+            "52", "dnsmasq,pid=52,fd=6", web,
+            "pint-hotspot", "inet 192.168.50.1/24 brd 192.168.50.255"]
+        setup.wait_for_hotspot()
+        self.assertEqual(sleep.call_count, 1)
+
+    @patch.object(setup.time, "sleep")
+    @patch.object(setup, "build_opener")
+    def test_a_live_http_server_is_not_enough(self, opener, sleep):
+        stats = {"listeners": dict.fromkeys(("lldp", "cdp", "mdns"), "running"),
+                 "version": "0.4", "link": "down", "status": "ok"}
+        incomplete = {**stats, "listeners": {"lldp": "running"}}
+        opener.return_value.open.side_effect = [
+            OSError(), io.BytesIO(json.dumps(incomplete).encode()),
+            io.BytesIO(json.dumps(stats).encode())]
+        setup.wait_for_monitor()
+        self.assertEqual(sleep.call_count, 2)
+
+
+class TransferTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.path = Path(work.name)
+        stub = self.path / "ssh"
+        stub.write_text("""#!/bin/bash
+set -eu
+[[ $1 == -4 ]] || exit 8
+shift
+if [[ $1 == -T ]]; then
+    cat > "$TEST_DIR/archive.tgz"
+    echo "${STAGE:-/tmp/pint.0123456789}"
+elif [[ $1 == -tt ]]; then
+    printf '%s|%s' "$2" "$3" > "$TEST_DIR/launch"
+else
+    exit 8
+fi
+""")
+        stub.chmod(0o755)
+
+    def invoke(self, *args, **extra):
+        return subprocess.run(
+            ["bash", setup.SOURCE / "setup.command", *args], text=True, capture_output=True,
+            input="reece\n", cwd=self.path, timeout=5,
+            env={"TEST_DIR": str(self.path), "PATH": f"{self.path}:/usr/bin:/bin", **extra})
+
+    def test_one_command_copies_all_runtime_files_and_forwards_options(self):
+        result = self.invoke("--kiosk", "--passive")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        launch = (self.path / "launch").read_text()
+        self.assertTrue(launch.startswith("reece@pint.local|"))
+        self.assertIn("bash install.sh --kiosk --passive", launch)
+        with tarfile.open(self.path / "archive.tgz") as archive:
+            names = archive.getnames()
+        for name in ("installer/install.py", "install.sh", "config/pint.service",
+                     "kiosk/install.sh", "app.py", "static/dashboard.js",
+                     "templates/index.html", "pint/discovery.py", "requirements.txt"):
+            self.assertIn(name, names)
+        self.assertFalse(any(".git" in name or "__pycache__" in name for name in names))
+
+    def test_reject_unexpected_host_or_staging_path(self):
+        for target in ("-oProxyCommand=test", "user@pint.local;date", "name with spaces"):
+            self.assertNotEqual(self.invoke(target).returncode, 0)
+        self.assertFalse((self.path / "archive.tgz").exists())
+        self.assertNotEqual(self.invoke("test@192.0.2.1", STAGE="/tmp/").returncode, 0)
+        self.assertFalse((self.path / "launch").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

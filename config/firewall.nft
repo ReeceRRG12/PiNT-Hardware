@@ -1,0 +1,14 @@
+# Replace just our own table in one nft transaction, also on a repeat install.
+add table inet pint
+delete table inet pint
+table inet pint {
+    chain input {
+        type filter hook input priority -5; policy accept;
+        iifname != { "lo", "wlan0" } tcp dport 5000 drop
+    }
+    chain forward {
+        type filter hook forward priority -5; policy accept;
+        iifname "wlan0" drop
+        oifname "wlan0" drop
+    }
+}

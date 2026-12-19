@@ -1,0 +1,53 @@
+name: PiNT checks
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python: ['3.11', '3.13']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check the ARM64 wheel set
+        run: >
+          python -m pip download --only-binary=:all: --platform manylinux2014_aarch64
+          --dest "$RUNNER_TEMP/wheels" -r requirements.txt
+      - run: python -m pip install --only-binary=:all: -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+
+  dashboard-and-config:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test tests/*.js
+      - name: Install configuration parsers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dnsmasq-base nftables network-manager shellcheck
+      - name: Validate without activating services or changing the host network
+        run: |
+          shellcheck setup.command install.sh kiosk/install.sh kiosk/start-*
+          /usr/sbin/dnsmasq --test --conf-file="$PWD/config/dnsmasq.conf"
+          nmcli --offline connection modify connection.id pint-hotspot < config/hotspot.nmconnection > "$RUNNER_TEMP/profile"
+          grep -qx 'mode=ap' "$RUNNER_TEMP/profile"
+          grep -qx 'method=manual' "$RUNNER_TEMP/profile"
+          sudo unshare --net nft --check --file config/firewall.nft
+          # The Pi-specific executables are absent on this runner. Validate service relationships and directives.
+          units=$(mktemp -d)
+          for file in config/*.service config/*.socket kiosk/*.service; do
+            sed -E 's|^(ExecStart(Pre)?)=[^ ]+|\1=/usr/bin/true|' "$file" > "$units/${file##*/}"
+          done
+          systemd-analyze verify --man=no "$units"/*

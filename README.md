@@ -1,326 +1,67 @@
-# Pi Network Tools - PiNT Hardware 🍺 
+# Pi Network Tools | PiNT Hardware
 
-![Version](https://img.shields.io/badge/version-v0.3-1a7a4a?style=flat-square)
-![Platform](https://img.shields.io/badge/platform-Raspberry%20Pi%204-c51a4a?style=flat-square&logo=raspberrypi&logoColor=white)
-[![Website](https://img.shields.io/badge/website-pinetworktools.com-0077cc?style=flat-square)](https://pinetworktools.com)
+**v0.4 · Pi 4 Model B · ready for bench testing**
 
-A Raspberry Pi network appliance that passively listens on a switch port and displays live network information via a web dashboard. Optionally runs as a standalone kiosk with an attached touchscreen display.
+PiNT is a portable switch port tester. Plug Ethernet into a port and read the results on a phone connected to the PiNT hotspot, or on an optional 3.5-inch touchscreen. The dashboard works without internet access after installation.
 
-Plug it into any switch port, connect to the PiNT WiFi hotspot (or attach a display), and instantly see switch details, DHCP scope, local devices, and cable health. No laptop required.
+## Fresh SD card to dashboard
 
-## What it does
+Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power supply and an Ethernet cable. Keep your working card for comparison. This installer targets a fresh Raspberry Pi OS Lite installation. It does not migrate v0.3, reformat a card or install an OS.
 
-- **Layer 2 Neighbours:** captures LLDP and CDP packets on eth0, displays switch/AP name, port, chassis ID, VLAN, management IP, and description
-- **mDNS Discovery:** passively listens for mDNS announcements and resolves device names and IPs across common service types
-- **Interface & Cable Test:** shows link speed, duplex, RX/TX rates, and cumulative error/drop counters
-- **IP Info:** displays the Pi's own IP, subnet, gateway, DNS, and MAC on eth0
-- **DHCP Scope:** sends a DHCP DISCOVER and shows all options returned by the server (lease time, DNS, NTP, TFTP, vendor options, etc.)
-- Serves a web UI at `http://pint.local:5000`
-- Broadcasts its own WiFi hotspot (SSID: PiNT) for access on isolated VLANs
-- Optional kiosk mode with a 320x480 touchscreen (MPI3501) for standalone use
-- Auto-starts on boot with no interaction needed
+1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), select Pi 4 and **Raspberry Pi OS (Legacy, 64-bit) Lite**, Debian **Bookworm**. The [OS downloads page](https://www.raspberrypi.com/software/operating-systems/) also lists the Legacy Lite image. Trixie Lite 64-bit is an alternative for a headless build only.
+2. Set hostname `pint`, your own username, SSH access (preferably a key) and the correct wireless country. Leave Wi-Fi network credentials blank. If your Imager doesn't set the country, the installer will ask.
+3. Connect Ethernet to an internet-connected setup network with DHCP, power on and allow the first boot to finish. Your computer must be able to reach the Pi. Use a setup network outside `192.168.50.0/24`. The Pi needs access to the OS repositories and PyPI during setup.
+4. From the extracted PiNT folder **on your Mac or Linux computer**, run this single command. On macOS you can also open `setup.command` in Terminal.
 
-## Hardware
+```sh
+./setup.command
+```
 
-- Raspberry Pi 4 (2GB+ RAM)
-- SD card (16GB+)
-- USB-C power supply or battery bank
-- Ethernet cable
-- Optional: MPI3501 3.5" SPI touchscreen (ILI9486, 320x480)
+Enter the Pi username you chose in Imager. If discovery fails, enter `username@wired-IP` instead, using the address from your router. Verify the SSH host key on first connection. The two SSH sessions can each ask for the Pi password. The installer uses sudo on the Pi.
 
-## Software
+Choose **N** for the phone dashboard or **Y** to add the [experimental MPI3501 kiosk](docs/kiosk.md). The installer prints the unique hotspot password on your terminal. Save it privately. Only the kiosk needs a reboot, which you can schedule at the prompt.
 
-- Raspberry Pi OS Lite 64-bit (Bookworm)
-- Python 3
-- Flask
-- Scapy
+5. Join **PiNT** from your phone. Stay connected if it warns that the network has no internet. Open **[http://192.168.50.1:5000](http://192.168.50.1:5000)**. This address works without name resolution. Disconnect the setup Ethernet cable and the dashboard should stay available.
 
----
+The installer checks the local API, packet listeners, Wi-Fi profile, DHCP listener and web socket. Verify a phone can connect and the dashboard is isolated from Ethernet using the [bench checklist](docs/bench.md). A real Pi is still needed to validate the v0.4 installation and display.
 
-## Setup
+## Alternative commands and updates
 
-### 1. Flash the SD card
+From the same folder on the computer, choose a mode directly. Replace the example login with your own.
 
-Use Raspberry Pi Imager with Raspberry Pi OS Lite (64-bit). In the settings configure:
-- Hostname: `PiNT`
-- Enable SSH
-- Set a username and password of your choice
-- Optional: WiFi credentials for initial setup
+```sh
+./setup.command reece@pint.local --headless
+./setup.command reece@pint.local --kiosk
+```
 
-### 2. Update the system
+If the files are **already on the Pi**, run `bash install.sh` in their directory. Use a wired SSH session or a local console. The launcher and installer support the same mode flags. No Git client is required on the Pi.
 
-    sudo apt update && sudo apt upgrade -y
+To update, reconnect the Pi by Ethernet and rerun the command from the new release folder. Setup builds a fresh virtual environment, keeps the previous working release, preserves the hotspot password and saves changed PiNT configuration under `/var/backups/pint/`. A failed service check triggers an attempt to restore the previous application and configuration. Package changes, accounts and radio settings are outside that rollback. The optional kiosk installs after the web setup succeeds. Selecting `--headless` skips display configuration and leaves an existing kiosk untouched. See [disable the kiosk](docs/kiosk.md#return-to-headless-operation) to remove it.
 
-### 3. Install dependencies
+## Using PiNT
 
-    sudo apt install python3-pip python3-venv -y
-    mkdir pint && cd pint
-    python3 -m venv venv
-    source venv/bin/activate
-    pip install -r requirements.txt
+| Tab | What to look for |
+| --- | --- |
+| Device | Wired address, subnet, gateway, DNS, MAC and DHCP information reported by NetworkManager |
+| Interface | Link status, negotiated speed, duplex, rates and cumulative interface counters. These do not certify cable wiring. |
+| L2 | LLDP and CDP chassis, port, label, advertised VLAN and management address where available |
+| mDNS | Announced services and resolved IPv4 addresses. One device can have several services. |
+| DHCP | Current wired lease options in passive mode, or an offer in active mode |
 
-### 4. Deploy the app
+The header shows the link and discovery mode. Tap the clock to refresh the displayed readings. Moving the cable clears the discovery session, including outstanding DHCP results. The interface counters are totals since the interface started. A switch must advertise LLDP or CDP for neighbours to appear.
 
-Clone this repo or copy the following files into `~/pint/`:
-- `app.py`
-- `templates/index.html`
+**Passive is the initial default.** PiNT listens for announcements and reads the current lease. Raspberry Pi OS still sends ordinary traffic, including DHCP. On a network where you have permission, add `--active` at installation to send periodic mDNS queries and a DHCP DISCOVER using the Pi's own Ethernet MAC. PiNT waits for an offer and does not take out a second lease. Set `--passive` to switch back. Repeat installs preserve this choice when neither flag is supplied.
 
-### 5. Set up the systemd service
+## Security and recovery
 
-Create `/etc/systemd/system/pint.service`:
+- The dashboard uses HTTP with no separate login. Share the hotspot password only with people authorised to see the readings. The Waitress server listens on loopback and a systemd socket serves the dashboard on `wlan0`. The installer blocks forwarding to and from the hotspot and provides DHCP only on Wi-Fi. It leaves your SSH configuration in place.
+- PiNT runs as `pint-svc` with the raw packet capability. NetworkManager continues to own Ethernet. The installer reserves the Wi-Fi radio for a local management access point without internet sharing.
+- For connection problems, password recovery and logs see [troubleshooting](docs/troubleshooting.md). For local tests and simulated readings see [contributing](CONTRIBUTING.md).
 
-    [Unit]
-    Description=PiNT Network Tester
-    After=network.target
+## What's changed
 
-    [Service]
-    ExecStart=/home/admin/pint/venv/bin/python /home/admin/pint/app.py
-    WorkingDirectory=/home/admin/pint
-    StandardOutput=journal
-    StandardError=journal
-    Restart=always
-    User=root
+v0.4 introduces the SSH installer, passive lease view, listener health, per-link discovery, corrected LLDP and CDP identifiers, mDNS expiry, multiple DHCP values, local dashboard assets and repeatable offline tests. It replaces the v0.3 manual hotspot and kiosk instructions. See the [v0.3 source](https://github.com/ReeceRRG12/PiNT-Hardware/tree/2ac5d1d85f0484d5280be69ae690df5284ac6fa9) for the previous build.
 
-    [Install]
-    WantedBy=multi-user.target
+Early versions of PiNT Hardware were developed with [Claude](https://claude.ai) by Anthropic.
 
-Enable and start it:
-
-    sudo systemctl daemon-reload
-    sudo systemctl enable pint
-    sudo systemctl start pint
-
-### 6. Set up the WiFi hotspot
-
-Install hostapd and dnsmasq:
-
-    sudo apt install hostapd dnsmasq -y
-
-Configure `/etc/hostapd/hostapd.conf`:
-
-    interface=wlan0
-    driver=nl80211
-    ssid=PiNT
-    hw_mode=g
-    channel=6
-    wmm_enabled=0
-    macaddr_acl=0
-    auth_algs=1
-    wpa=2
-    wpa_passphrase=YourPasswordHere
-    wpa_key_mgmt=WPA-PSK
-    wpa_pairwise=TKIP
-    rsn_pairwise=CCMP
-
-Update `/etc/default/hostapd`:
-
-    DAEMON_CONF="/etc/hostapd/hostapd.conf"
-
-Replace `/etc/dnsmasq.conf`:
-
-    interface=wlan0
-    dhcp-range=192.168.50.10,192.168.50.50,255.255.255.0,24h
-    domain=local
-    address=/pint.local/192.168.50.1
-
-Tell NetworkManager to leave wlan0 alone by adding to `/etc/NetworkManager/NetworkManager.conf`:
-
-    [keyfile]
-    unmanaged-devices=interface-name:wlan0
-
-Create `/etc/NetworkManager/dispatcher.d/pre-up.d/wlan0-static`:
-
-    #!/bin/bash
-    ip addr add 192.168.50.1/24 dev wlan0
-
-Make it executable:
-
-    sudo chmod +x /etc/NetworkManager/dispatcher.d/pre-up.d/wlan0-static
-
-Enable everything and reboot:
-
-    sudo systemctl unmask hostapd
-    sudo systemctl enable hostapd
-    sudo systemctl enable dnsmasq
-    sudo reboot
-
----
-
-## Optional: MPI3501 Display Setup (Kiosk Mode)
-
-These steps configure a 3.5" MPI3501 SPI touchscreen and run Chromium in kiosk mode so PiNT operates as a fully standalone device with no phone or laptop needed.
-
-### 1. Install the display driver
-
-The MPI3501 uses the ILI9486 controller and requires the `goodtft LCD-show` driver package.
-
-    git clone https://github.com/goodtft/LCD-show.git
-    chmod -R 755 LCD-show
-    cd LCD-show
-    sudo ./LCD35-show
-
-The Pi will reboot automatically. After rebooting the display should show a console.
-
-### 2. Set display rotation
-
-If the display orientation is wrong, edit `/boot/firmware/config.txt` and find the `dtoverlay` line added by the driver. Set it to:
-
-    dtoverlay=tft35a:rotate=0
-
-Adjust the value (0, 90, 180, 270) to match how your display is mounted, then reboot.
-
-### 3. Calibrate the touchscreen
-
-Install the calibration tool:
-
-    sudo apt install xinput-calibrator -y
-
-Run it on the display and note the output values, then create `/etc/X11/xorg.conf.d/99-calibration.conf`:
-
-    Section "InputClass"
-        Identifier      "calibration"
-        MatchProduct    "ADS7846 Touchscreen"
-        Option "Calibration" "227 3936 268 3880"
-        Option "SwapAxes"    "1"
-    EndSection
-
-Adjust the `Calibration` values to match your own calibration output.
-
-### 4. Configure eth0 DHCP at boot
-
-The kiosk uses eth0 directly (no NetworkManager) so create a dedicated systemd service to bring it up. Create `/etc/systemd/system/eth0-dhcp.service`:
-
-    [Unit]
-    Description=DHCP for eth0
-    After=network.target
-    Wants=network.target
-
-    [Service]
-    Type=oneshot
-    ExecStartPre=/sbin/ip link set eth0 up
-    ExecStart=/sbin/dhcpcd eth0
-    RemainAfterExit=yes
-
-    [Install]
-    WantedBy=multi-user.target
-
-Enable it:
-
-    sudo systemctl enable eth0-dhcp
-    sudo systemctl start eth0-dhcp
-
-### 5. Install kiosk packages
-
-    sudo apt install xserver-xorg xinit chromium xdotool -y
-
-### 6. Configure Xorg to use the framebuffer display
-
-Create `/etc/X11/xorg.conf.d/99-fbdev.conf`:
-
-    Section "Device"
-        Identifier "fb1"
-        Driver "fbdev"
-        Option "fbdev" "/dev/fb1"
-    EndSection
-
-    Section "Screen"
-        Identifier "Screen0"
-        Device "fb1"
-    EndSection
-
-Allow any user to start X (needed for auto-login on tty1):
-
-    sudo nano /etc/X11/Xwrapper.config
-
-Set:
-
-    allowed_users=anybody
-
-Disable the LightDM display manager if it is installed (it conflicts with manual xinit):
-
-    sudo systemctl disable lightdm
-
-### 7. Auto-launch the kiosk on boot
-
-Append the following to `~/.bash_profile` (create it if it does not exist):
-
-    export FRAMEBUFFER=/dev/fb1
-    if [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ]; then
-        xinit /usr/bin/chromium \
-            --no-sandbox \
-            --kiosk \
-            --disable-infobars \
-            --window-size=320,480 \
-            --window-position=0,0 \
-            http://localhost:5000 \
-            -- :0 vt1 2>/tmp/log_output.txt
-    fi
-
-Enable auto-login on tty1 so the script runs on boot without a keyboard:
-
-    sudo systemctl edit getty@tty1
-
-Add:
-
-    [Service]
-    ExecStart=
-    ExecStart=-/sbin/agetty --autologin YOUR_USERNAME --noclear %I $TERM
-
-Replace `YOUR_USERNAME` with your actual user (e.g. `admin`). Reboot and the display should launch directly into the PiNT UI.
-
----
-
-## Usage
-
-1. Plug PiNT into any switch port
-2. Connect your phone or laptop to the **PiNT** WiFi network using the password you set, then browse to `http://pint.local:5000`
-3. Or, if a display is attached, read it directly
-4. Layer 2 neighbour information appears within 30-60 seconds
-5. mDNS devices populate as announcements are heard
-
----
-
-## Project structure
-
-    pint/
-    ├── app.py
-    └── templates/
-        └── index.html
-
-## Built with
-
-PiNT Hardware was built by vibe coding with [Claude](https://claude.ai) by Anthropic.
-
-## Security note
-
-The web UI has no authentication. It is intended for use on the isolated PiNT hotspot or attached display only. Do not expose port 5000 on a production or shared network. The app runs as root to allow raw packet capture via Scapy.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
-
----
-
-## Changelog
-
-### v0.3
-- **New:** MPI3501 3.5" SPI touchscreen support (ILI9486, 320x480)
-- **New:** Kiosk mode -- Chromium runs fullscreen on the display via xinit, auto-launches on tty1 at boot
-- **New:** Touch calibration config for ADS7846
-- **New:** eth0-dhcp systemd service to bring up the wired interface reliably on boot
-- **New:** Completely rewritten `index.html` for 320x480 -- tabbed single-panel navigation (DEVICE / IFACE / L2 / mDNS / DHCP), live clock, pulsing indicators, tab counts (e.g. L2(2), mDNS(31))
-- **Fix:** mDNS sniffer now binds explicitly to eth0 to avoid capturing on wlan0
-- **Fix:** Added 15s startup delay before first DHCP probe so eth0 is fully up
-- **Fix:** Added 20s startup delay before first mDNS query for the same reason
-
-### v0.2.1
-- Update project name to Pi Network Tools - PiNT Hardware
-
-### v0.2
-- DHCP scope discovery via forged DISCOVER packet
-- CDP neighbour capture
-- Interface RX/TX rate and error counters
-- mDNS IP resolution from SRV and A record correlation
-
-### v0.1
-- Initial release: LLDP capture, mDNS passive listen, IP info, Flask web UI, WiFi hotspot
+[Pi Network Tools](https://pinetworktools.com) · [MIT licence](LICENSE)

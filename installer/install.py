@@ -1,0 +1,357 @@
+"""Install one PiNT release on Raspberry Pi OS Lite. Run via install.sh."""
+
+import argparse
+import fcntl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import build_opener, ProxyHandler
+
+SOURCE = Path(__file__).resolve().parents[1]
+CONFIG = SOURCE / "config"
+PREFIX = Path("/opt/pint")
+PROFILE = Path("/etc/NetworkManager/system-connections/pint-hotspot.nmconnection")
+ENV = Path("/etc/pint/pint.env")
+SYSTEMD = Path("/etc/systemd/system")
+BACKUPS = Path("/var/backups/pint")
+UNITS = ("pint.service", "pint-hotspot.service", "pint-web.socket")
+HOTSPOT = "192.168.50.1"
+SUBNET = ipaddress.ip_network(HOTSPOT + "/24", strict=False)
+PCAP = {"bookworm": "libpcap0.8", "trixie": "libpcap0.8t64"}
+
+
+def run(*command, capture=False, check=True, cwd=None):
+    return subprocess.run(
+        [str(arg) for arg in command], check=check, cwd=cwd, text=True,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture else None,
+    )
+
+
+def output(*command):
+    return run(*command, capture=True).stdout.strip()
+
+
+def arguments(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    display = parser.add_mutually_exclusive_group()
+    display.add_argument("--kiosk", dest="kiosk", action="store_true")
+    display.add_argument("--headless", dest="kiosk", action="store_false")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--active", dest="active", action="store_true",
+                      help="Enable additional DHCP and mDNS queries on authorised networks")
+    mode.add_argument("--passive", dest="active", action="store_false")
+    parser.set_defaults(kiosk=None, active=None)
+    parser.add_argument("--ssh-address", help=argparse.SUPPRESS)
+    return parser.parse_args(argv)
+
+
+def check_routes(routes):
+    for route in routes:
+        dest = route.get("dst", "default")
+        if dest == "default" or route.get("dev") == "wlan0":
+            continue
+        if ipaddress.ip_network(dest, strict=False).overlaps(SUBNET):
+            raise ValueError(f"{dest} overlaps PiNT's {SUBNET}. Use a different wired setup network.")
+
+
+def check_ssh(address):
+    if not address:
+        return
+    interfaces = json.loads(output("ip", "-j", "address", "show", "dev", "eth0"))
+    addresses = {entry["local"] for item in interfaces for entry in item.get("addr_info", [])}
+    if address.split("%")[0] not in addresses:
+        raise ValueError("Use SSH via the wired eth0 address. Setup takes control of wlan0.")
+
+
+def preflight(args):
+    if os.geteuid() != 0 or platform.system() != "Linux":
+        raise ValueError("Run bash install.sh on the Pi, or setup.command on your computer.")
+    model = Path("/proc/device-tree/model")
+    if not model.is_file() or "Raspberry Pi 4 Model B" not in model.read_text():
+        raise ValueError("This installer targets a Raspberry Pi 4 Model B.")
+    os_name = platform.freedesktop_os_release().get("VERSION_CODENAME")
+    if os_name not in PCAP or output("dpkg", "--print-architecture") != "arm64":
+        raise ValueError("Use Raspberry Pi OS Lite 64-bit Bookworm or Trixie.")
+    check_ssh(args.ssh_address)
+    check_routes(json.loads(output("ip", "-j", "-4", "route", "show")))
+    if not Path("/sys/class/net/eth0").exists() or not Path("/sys/class/net/wlan0").exists():
+        raise ValueError("PiNT needs eth0 and wlan0. Check the Pi model and Wi-Fi settings.")
+    for binary in ("nmcli", "raspi-config", "/lib/systemd/systemd-socket-proxyd"):
+        if not shutil.which(binary):
+            raise ValueError(f"{binary} is missing. Start with a fresh Raspberry Pi OS Lite image.")
+    run("systemctl", "is-active", "--quiet", "NetworkManager.service")
+    for service in ("hostapd", "dnsmasq", "eth0-dhcp"):
+        if run("systemctl", "is-active", "--quiet", service, check=False).returncode == 0:
+            raise ValueError(f"Found existing {service}. Use a new card to avoid changing your setup.")
+    if not (PREFIX / "current").is_symlink() and any(path.exists() for path in
+            (SYSTEMD / "pint.service", PROFILE, ENV, PREFIX / "current")):
+        raise ValueError("Existing PiNT files detected. Use a fresh card for the first v0.4 install.")
+    if args.kiosk is None:
+        if os_name == "bookworm":
+            args.kiosk = input("Configure the optional MPI3501 touchscreen? [y/N] ").lower() in ("y", "yes")
+        else:
+            args.kiosk = False
+            print("Trixie detected. Installing the dashboard and hotspot only.")
+    if args.kiosk and os_name != "bookworm":
+        raise ValueError("Use Raspberry Pi OS (Legacy, 64-bit) Lite Bookworm for the MPI3501.")
+    if args.active is None:
+        args.active = ENV.exists() and "PINT_ACTIVE=1" in ENV.read_text().splitlines()
+    if args.active:
+        print("Active discovery enabled. Use only on networks where you have permission.")
+    return os_name
+
+
+def wifi_country():
+    current = run("raspi-config", "nonint", "get_wifi_country", capture=True, check=False)
+    country = current.stdout.strip()
+    if not re.fullmatch("[A-Z]{2}", country):
+        country = input("Two-letter WLAN country code for this Pi (e.g. GB): ").strip().upper()
+        if not re.fullmatch("[A-Z]{2}", country):
+            raise ValueError("Invalid WLAN country code.")
+        run("raspi-config", "nonint", "do_wifi_country", country)
+    run("rfkill", "unblock", "wifi")
+    run("nmcli", "radio", "wifi", "on")
+
+
+def render_config(active):
+    # Preserve the generated secret across updates. It never appears on a command line.
+    if PROFILE.exists():
+        match = re.search(r"^psk=([A-Za-z0-9_-]{16,63})$", PROFILE.read_text(), re.MULTILINE)
+        if not match:
+            raise ValueError(f"Unexpected hotspot password format in {PROFILE}. Check before updating.")
+        password = match[1]
+    else:
+        password = secrets.token_urlsafe(15)
+    profile = (CONFIG / "hotspot.nmconnection").read_text().replace("@PASSWORD@", password)
+    files = {
+        PROFILE: (profile, 0o600),
+        ENV: (f"PINT_ACTIVE={int(active)}\n", 0o600),
+    }
+    for name in ("dnsmasq.conf", "firewall.nft"):
+        files[ENV.parent / name] = ((CONFIG / name).read_text(), 0o644)
+    for name in (*UNITS, "pint-web.service"):
+        files[SYSTEMD / name] = ((CONFIG / name).read_text(), 0o644)
+    return files, password
+
+
+def atomic_write(path, content, mode):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as handle:
+        try:
+            handle.write(content)
+            handle.flush()
+            os.fchmod(handle.fileno(), mode)
+            os.replace(handle.name, path)
+        finally:
+            Path(handle.name).unlink(missing_ok=True)
+
+
+def ensure_account():
+    existing = run("getent", "passwd", "pint-svc", capture=True, check=False)
+    if existing.returncode == 0:
+        fields = existing.stdout.strip().split(":")
+        if fields[-2:] != ["/nonexistent", "/usr/sbin/nologin"] or fields[2] == "0":
+            raise ValueError("Existing pint-svc account is not a PiNT service user.")
+    else:
+        run("useradd", "--system", "--user-group", "--no-create-home", "--home-dir",
+            "/nonexistent", "--shell", "/usr/sbin/nologin", "pint-svc")
+
+
+def stage_release():
+    releases = PREFIX / "releases"
+    releases.mkdir(parents=True, exist_ok=True)
+    dest = Path(tempfile.mkdtemp(dir=releases, prefix="v0.4-"))
+    try:
+        dest.chmod(0o755)
+        for group in ("app.py", "requirements.txt", "pint", "static", "templates"):
+            root = SOURCE / group
+            for source in (root.rglob("*") if root.is_dir() else [root]):
+                if source.is_symlink():
+                    raise ValueError(f"Unexpected symlink in release: {source}")
+                if source.is_file() and "__pycache__" not in source.parts:
+                    path = dest / source.relative_to(SOURCE)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, path)
+                    path.chmod(0o644)
+        run("/usr/bin/python3", "-m", "venv", dest / "venv")
+        python = dest / "venv/bin/python"
+        run(python, "-m", "pip", "--disable-pip-version-check", "install",
+            "--only-binary=:all:", "--no-cache-dir", "-r", dest / "requirements.txt")
+        run(python, "-m", "pip", "check")
+        run("runuser", "-u", "pint-svc", "--", python, "-B", "-c",
+            "import app,waitress; assert app.app.test_client().get('/').status_code == 200", cwd=dest)
+        return dest
+    except BaseException:
+        shutil.rmtree(dest)
+        raise
+
+
+def point_to(release):
+    link = PREFIX / ".next"
+    link.unlink(missing_ok=True)
+    link.symlink_to(release)
+    link.replace(PREFIX / "current")
+
+
+def wait_for_monitor():
+    # Bypass any system HTTP proxy. A healthy unplugged Pi is a valid appliance.
+    client = build_opener(ProxyHandler({}))
+    last = "server not listening"
+    for _ in range(30):
+        try:
+            with client.open("http://127.0.0.1:5000/api/health", timeout=2) as response:
+                data = json.load(response)
+            last = data
+            if (data.get("status") == "ok" and data.get("version") == "0.4"
+                    and all(data.get("listeners", {}).get(name) == "running"
+                            for name in ("lldp", "cdp", "mdns"))):
+                return
+        except (OSError, ValueError) as exc:
+            last = str(exc)
+        time.sleep(1)
+    raise RuntimeError(f"Monitor did not become ready ({last}). Check journalctl -u pint.")
+
+
+def wait_for_hotspot():
+    # Type=simple can be active before dnsmasq has bound its DHCP socket.
+    # A loopback request cannot exercise a listener bound to wlan0.
+    for _ in range(15):
+        pid = output("systemctl", "show", "-p", "MainPID", "--value", "pint-hotspot.service")
+        dhcp = output("ss", "-Hlunp", "sport = :67")
+        web = output("ss", "-Hltn", "sport = :5000")
+        if (pid.isdigit() and pid != "0" and f"pid={pid}," in dhcp
+                and HOTSPOT in web
+                and output("nmcli", "-g", "GENERAL.CONNECTION", "device", "show", "wlan0") == "pint-hotspot"
+                and f"inet {HOTSPOT}/24 " in output("ip", "-4", "address", "show", "dev", "wlan0")):
+            return
+        time.sleep(1)
+    raise RuntimeError("Hotspot, DHCP or web socket unavailable. Check journalctl -u pint-hotspot.")
+
+
+def start_services():
+    run("systemctl", "daemon-reload")
+    run("systemctl", "restart", "pint.service")
+    wait_for_monitor()
+    run("nmcli", "connection", "load", PROFILE)
+    run("systemctl", "restart", "pint-hotspot.service")
+    run("systemctl", "stop", "pint-web.service")
+    run("systemctl", "restart", "pint-web.socket")
+    for name in UNITS:
+        run("systemctl", "is-active", "--quiet", name)
+    wait_for_hotspot()
+    run("systemctl", "enable", *UNITS)
+
+
+def activate(release, files):
+    current = PREFIX / "current"
+    old = current.resolve(strict=True) if current.is_symlink() else None
+    backup = BACKUPS / release.name
+    changes = {}
+    for path, (content, mode) in files.items():
+        if path.is_symlink():
+            raise ValueError(f"Refusing to replace symlink {path}.")
+        before = (path.read_text(), path.stat().st_mode & 0o777) if path.exists() else None
+        if before != (content, mode):
+            changes[path] = before
+            if before is not None:
+                backup.mkdir(mode=0o700, parents=True, exist_ok=True)
+                atomic_write(backup / path.name, before[0], 0o600)
+    if backup.exists():
+        print(f"Previous configuration saved in {backup}")
+    try:
+        for path in changes:
+            atomic_write(path, *files[path])
+        point_to(release)
+        start_services()
+    except BaseException:
+        print("Setup failed. Restoring the previous PiNT configuration.", file=sys.stderr)
+        if not old:
+            run("systemctl", "stop", "pint-web.service", check=False)
+            run("systemctl", "disable", "--now", *UNITS, check=False)
+            if PROFILE in changes and PROFILE.exists():
+                run("nmcli", "connection", "down", "id", "pint-hotspot", check=False)
+            run("nft", "delete", "table", "inet", "pint", check=False)
+        for path, before in changes.items():
+            if before is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic_write(path, *before)
+        if old:
+            point_to(old)
+            start_services()
+        else:
+            current.unlink(missing_ok=True)
+            run("systemctl", "daemon-reload")
+            run("nmcli", "connection", "reload", check=False)
+        raise
+    # Keep the last successful build. Only prune releases marked by this installer.
+    (release / ".pint-installed").touch()
+    for directory in release.parent.glob("v0.4-*"):
+        if (directory not in (old, release) and not directory.is_symlink()
+                and (directory / ".pint-installed").is_file()):
+            shutil.rmtree(directory)
+
+
+def install(args):
+    print("Checking the card, wired connection and network settings…")
+    os_name = preflight(args)
+    files, password = render_config(args.active)
+    os.environ.update(DEBIAN_FRONTEND="noninteractive", LC_ALL="C")
+    os.umask(0o022)
+    print("Installing system packages…")
+    run("apt-get", "update", "-o", "APT::Update::Error-Mode=any")
+    run("apt-get", "install", "-y", "--no-install-recommends", "python3-venv", PCAP[os_name],
+        "ca-certificates", "dnsmasq-base", "nftables", "rfkill", "iproute2")
+    run("dnsmasq", "--test", f"--conf-file={CONFIG / 'dnsmasq.conf'}")
+    run("nft", "--check", "--file", CONFIG / "firewall.nft")
+    if not (PREFIX / "current").exists() and run(
+            "nft", "list", "table", "inet", "pint", check=False, capture=True).returncode == 0:
+        raise ValueError("An existing nftables table named pint needs checking before installing.")
+    wifi_country()
+    ensure_account()
+    print("Preparing an isolated PiNT release…")
+    release = stage_release()
+    print("Starting PiNT and checking packet listeners and hotspot…")
+    try:
+        activate(release, files)
+    except BaseException:
+        if (PREFIX / "current").resolve() != release:
+            shutil.rmtree(release)
+        raise
+    # Keep credentials visible at the end, even if the optional screen setup fails.
+    try:
+        if args.kiosk:
+            print("Setting up the optional display. The web dashboard is already installed.")
+            run("bash", "kiosk/install.sh", cwd=SOURCE)
+    finally:
+        print(f"\nDashboard ready. Join Wi-Fi PiNT, then open http://{HOTSPOT}:5000")
+        if sys.stdout.isatty():
+            print(f"Hotspot password: {password}")
+        else:
+            print(f"Read the root-only psk entry in {PROFILE} for the hotspot password.")
+        print("Discovery mode:", "active" if args.active else "passive")
+    if args.kiosk:
+        if input("Schedule a reboot in one minute to enable the display? [y/N] ").lower() in ("y", "yes"):
+            run("shutdown", "-r", "+1")
+
+
+if __name__ == "__main__":
+    args = arguments()
+    try:
+        if os.geteuid() or platform.system() != "Linux":
+            sys.exit("Use setup.command on the computer, or bash install.sh on the Pi.")
+        with open("/run/pint-install.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            install(args)
+    except (OSError, ValueError, RuntimeError, EOFError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"PiNT setup stopped. {exc}")

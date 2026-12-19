@@ -1,33 +1,28 @@
 # Contributing to PiNT Hardware
 
-Thanks for your interest in contributing! PiNT is an early-stage open source project and all contributions are welcome.
+## Develop without a Pi
 
-## Reporting bugs
+Use Python 3.11 or 3.13, Node 22 or later and a virtual environment. From the repository root run the following.
 
-Please open a [GitHub issue](https://github.com/ReeceRRG12/PiNT-Hardware/issues) and include:
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m unittest discover -s tests -v
+node --test tests/*.js
+```
 
-- Pi model and OS version (`uname -a`)
-- Switch vendor and model (if relevant)
-- What you expected to happen vs what actually happened
-- Any error output from `sudo journalctl -u pint -n 50`
+To preview the real dashboard with simulated Ethernet, LLDP, mDNS and DHCP data, run the command below and open [the local preview](http://127.0.0.1:5050). Press Ctrl+C to stop. It uses loopback, starts no sniffers and sends no diagnostic packets.
 
-## Suggesting features
+```sh
+.venv/bin/python tests/preview.py
+```
 
-Open an issue with the `enhancement` label. Describe the use case — what problem does it solve on the bench?
+The installer transfers the application, configuration and kiosk files only. It never deploys these sample fixtures. Keep changes small and add a regression test for every parser, link-state or install behaviour you change. Run `shellcheck setup.command install.sh kiosk/install.sh kiosk/start-*` for shell changes. GitHub Actions also checks ARM64 package availability and Linux configuration syntax.
 
-## Submitting a pull request
+## Hardware and reporting
 
-1. Fork the repo and create a branch from `main`
-2. Make your changes — keep them focused on a single thing
-3. Test on a real Pi if possible (Scapy behaviour can differ from a dev machine)
-4. Open a PR with a clear description of what changed and why
+For changes to packet capture, services, networking or the display, include the relevant [bench checks](docs/bench.md) in a pull request to `main`. State what you tested and which parts still need hardware.
 
-## Code style
+[Open an issue](https://github.com/ReeceRRG12/PiNT-Hardware/issues) with the Pi model, OS version, PiNT version, setup mode, expected behaviour and sanitised errors. See [troubleshooting](docs/troubleshooting.md). Do not include wireless credentials, private keys, identifiable network information or unredacted captures.
 
-- Python: follow the existing style (no external linters configured)
-- Keep things simple — this runs on a Pi Zero-class device, not a server
-- No new dependencies without a good reason
-
-## Contact
-
-For anything else, reach out at [reece@pinetworktools.com](mailto:reece@pinetworktools.com).
+For other enquiries contact [reece@pinetworktools.com](mailto:reece@pinetworktools.com).

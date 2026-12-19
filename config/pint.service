@@ -1,0 +1,25 @@
+[Unit]
+Description=PiNT network diagnostics and local dashboard
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+User=pint-svc
+WorkingDirectory=/opt/pint/current
+EnvironmentFile=/etc/pint/pint.env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/opt/pint/current/venv/bin/python /opt/pint/current/app.py
+Restart=always
+RestartSec=4
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

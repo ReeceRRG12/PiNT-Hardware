@@ -1,0 +1,18 @@
+[Unit]
+Description=PiNT dashboard on the local display
+Wants=pint-display.service pint.service
+After=pint-display.service pint.service
+
+[Service]
+User=pint-kiosk
+Group=pint-kiosk
+RuntimeDirectory=pint-kiosk
+RuntimeDirectoryMode=0700
+Environment=HOME=/run/pint-kiosk XDG_RUNTIME_DIR=/run/pint-kiosk
+Environment=DISPLAY=:0 XAUTHORITY=/run/pint-display/Xauthority
+ExecStart=/usr/local/lib/pint-kiosk/start-browser
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
