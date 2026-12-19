@@ -483,17 +483,77 @@ byId('run-test').addEventListener('click', async () => {
     }
 });
 
+// The resistive screen handles taps more reliably than drag gestures.
+function bindPager(prefix) {
+    const area = byId(prefix + 'content');
+    const up = byId(prefix + 'page-up');
+    const down = byId(prefix + 'page-down');
+    const limit = () => Math.max(0, area.scrollHeight - area.clientHeight);
+    function update() {
+        up.disabled = area.scrollTop <= 0.5;
+        down.disabled = area.scrollTop >= limit() - 0.5;
+    }
+    function move(direction) {
+        const step = Math.round(area.clientHeight * 0.8);
+        area.scrollTop = Math.max(0, Math.min(limit(), area.scrollTop + direction * step));
+        update();
+    }
+    up.addEventListener('click', () => move(-1));
+    down.addEventListener('click', () => move(1));
+    area.addEventListener('scroll', update, {passive: true});
+    // The viewport stays fixed when readings refresh or a Settings card expands.
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    for (const panel of area.children) observer.observe(panel);
+    update();
+}
+if (document.body?.dataset?.kiosk === 'true') {
+    bindPager('');
+    bindPager('settings-');
+}
+
 const settings = byId('settings-dialog');
-byId('settings').addEventListener('click', () => settings.showModal());
+const displayModes = {
+    headless: 'Headless (phone only)',
+    kiosk: 'Kiosk + phone',
+    starting: 'Kiosk starting…',
+    error: 'Display error. Run pint-check on the Pi.',
+    unknown: 'Display mode unknown'
+};
+let displayRequest;
+byId('settings').addEventListener('click', async () => {
+    settings.showModal();
+    displayRequest?.abort();
+    const request = new AbortController();
+    displayRequest = request;
+    feedback('display-mode', 'Checking display…');
+    byId('display-drivers').textContent = '';
+    const timeout = setTimeout(() => request.abort(), 4500);
+    const data = await read('display', request.signal);
+    clearTimeout(timeout);
+    if (request !== displayRequest || !settings.open) return;
+    if (!data || !Object.hasOwn(displayModes, data.mode)) {
+        feedback('display-mode', 'Display status unavailable. Reopen Settings to retry.', 'error');
+        return;
+    }
+    feedback('display-mode', displayModes[data.mode], data.mode === 'error' ? 'error' : '');
+    if (typeof data.detected === 'boolean') {
+        byId('display-drivers').textContent = data.detected
+            ? 'Display and touch drivers detected.'
+            : 'The Pi hasn’t detected both drivers. First-time kiosk setup may need a reboot.';
+    }
+});
 byId('close-settings').addEventListener('click', () => settings.close());
-byId('select-command').addEventListener('click', () => {
+function selectCommand(id) {
     // The hotspot runs over HTTP. Native selection works without clipboard privileges.
     const range = document.createRange();
-    range.selectNodeContents(byId('hotspot-command'));
+    range.selectNodeContents(byId(id));
     const selection = window.getSelection();
     selection.removeAllRanges();
     selection.addRange(range);
-});
+}
+byId('select-command').addEventListener('click', () => selectCommand('hotspot-command'));
+byId('select-display-command').addEventListener('click', () => selectCommand('display-command'));
 const themes = ['dark', 'light', 'contrast'];
 function applyTheme(value) {
     const active = themes.includes(value) ? value : 'dark';

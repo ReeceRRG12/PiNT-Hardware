@@ -84,9 +84,11 @@ class InstallerTests(unittest.TestCase):
         setup.activate(first, initial)
         self.assertEqual(setup.PROFILE.stat().st_mode & 0o777, 0o600)
         self.assertEqual(setup.CHECK.stat().st_mode & 0o777, 0o755)
-        for tool in ("pint-hotspot", "pint-update"):
+        for tool in ("pint-hotspot", "pint-update", "pint-display"):
             self.assertEqual((setup.ADMIN / tool).stat().st_mode & 0o777, 0o755)
-        for asset in ("installer/install.py", "installer/admin.html", "pint/releases.py",
+        for asset in ("installer/install.py", "installer/admin.html", "installer/admin-display.html",
+                      "installer/admin-display.js", "installer/display.py", "kiosk/install.sh", "kiosk/start-browser",
+                      "pint/releases.py",
                       "pint/VERSION", "config/pint.service", "requirements.txt"):
             self.assertEqual((setup.PREFIX / "tools" / asset).read_bytes(), (setup.SOURCE / asset).read_bytes())
         self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=0\n")
@@ -239,20 +241,45 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("kiosk/install.sh", str(self.run.call_args_list))
         self.assertIn("libpcap0.8", str(self.run.call_args_list))
 
-    def test_kiosk_follows_core_setup_and_requires_reboot_consent(self):
+    def test_kiosk_follows_core_setup_and_reboots_only_for_new_drivers_with_consent(self):
         self.simulate_pi("bookworm")
+        original = self.run.side_effect
+
+        def reboot_required(*args, **kwargs):
+            if args == ("bash", "kiosk/install.sh", "kiosk"):
+                return subprocess.CompletedProcess(args, 10)
+            return original(*args, **kwargs)
+
+        self.run.side_effect = reboot_required
         args = setup.arguments(["--kiosk", "--active", "--ssh-address", "192.0.2.15"])
-        with patch("builtins.input", return_value="n"), redirect_stdout(io.StringIO()):
+        with patch("builtins.input", return_value="n") as prompt, redirect_stdout(io.StringIO()):
             setup.install(args)
+        prompt.assert_called_once()
         self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=1\n")
-        self.run.assert_called_with("bash", "kiosk/install.sh", cwd=setup.SOURCE)
+        self.run.assert_called_with("bash", "kiosk/install.sh", "kiosk", cwd=setup.SOURCE, check=False)
         self.assertNotIn("shutdown", str(self.run.call_args_list))
 
-    def test_unsupported_display_stops_before_installing_packages(self):
+    def test_trixie_with_a_working_panel_skips_reboot(self):
         self.simulate_pi("trixie")
         args = setup.arguments(["--kiosk", "--ssh-address", "192.0.2.15"])
-        with self.assertRaisesRegex(ValueError, "Bookworm"), redirect_stdout(io.StringIO()):
+        with patch("builtins.input", side_effect=AssertionError), redirect_stdout(io.StringIO()):
             setup.install(args)
+        self.run.assert_any_call("bash", "kiosk/install.sh", "check", cwd=setup.SOURCE)
+        self.run.assert_called_with("bash", "kiosk/install.sh", "kiosk", cwd=setup.SOURCE, check=False)
+        self.assertNotIn("shutdown", str(self.run.call_args_list))
+
+    def test_display_conflict_stops_before_package_or_network_changes(self):
+        self.simulate_pi("trixie")
+        original = self.run.side_effect
+
+        def conflict(*args, **kwargs):
+            if args == ("bash", "kiosk/install.sh", "check"):
+                raise subprocess.CalledProcessError(1, args)
+            return original(*args, **kwargs)
+
+        self.run.side_effect = conflict
+        with self.assertRaises(subprocess.CalledProcessError), redirect_stdout(io.StringIO()):
+            setup.install(setup.arguments(["--kiosk"]))
         self.assertNotIn("apt-get", str(self.run.call_args_list))
 
     def test_service_boundaries(self):
@@ -333,7 +360,8 @@ fi
         with tarfile.open(self.path / "archive.tgz") as archive:
             names = archive.getnames()
         for name in ("installer/install.py", "installer/check.py", "installer/update.py", "installer/hotspot.py",
-                     "installer/admin.html", "pint/releases.py", "pint/VERSION", "install.sh", "config/pint.service",
+                     "installer/admin.html", "installer/admin-display.html", "installer/admin-display.js",
+                     "installer/display.py", "pint/releases.py", "pint/VERSION", "install.sh", "config/pint.service",
                      "kiosk/install.sh", "app.py", "static/dashboard.js",
                      "templates/index.html", "pint/discovery.py", "pint/connectivity.py", "pint/trace.py",
                      "requirements.txt"):

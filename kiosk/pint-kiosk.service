@@ -2,6 +2,7 @@
 Description=PiNT dashboard on the local display
 Wants=pint-display.service pint.service
 After=pint-display.service pint.service
+PartOf=pint.service
 
 [Service]
 User=pint-kiosk
@@ -11,6 +12,8 @@ RuntimeDirectoryMode=0700
 Environment=HOME=/run/pint-kiosk XDG_RUNTIME_DIR=/run/pint-kiosk
 Environment=DISPLAY=:0 XAUTHORITY=/run/pint-display/Xauthority
 ExecStart=/usr/local/lib/pint-kiosk/start-browser
+ExecStartPost=/usr/local/lib/pint-kiosk/start-browser --ready
+TimeoutStartSec=60
 Restart=always
 RestartSec=5
 

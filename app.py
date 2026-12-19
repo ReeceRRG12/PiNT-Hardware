@@ -8,7 +8,7 @@ import time
 from flask import Flask, jsonify, render_template, request
 from scapy.all import sniff
 
-from pint import VERSION, connectivity, dhcp, network, releases, support
+from pint import VERSION, connectivity, dhcp, display, network, releases, support
 from pint.discovery import Discovery
 
 
@@ -304,13 +304,19 @@ def response_headers(response):
 
 
 @app.get("/")
+@app.get("/kiosk")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", kiosk=request.path == "/kiosk")
 
 
 @app.get("/api/health")
 def api_health():
     return jsonify(monitor.health())
+
+
+@app.get("/api/display")
+def api_display():
+    return jsonify(display.status())
 
 
 @app.get("/api/snapshot")

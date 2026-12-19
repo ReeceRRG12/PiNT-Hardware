@@ -24,14 +24,24 @@ class Node {
     close() { this.open = false; }
 }
 
-async function dashboard(storage = new Map()) {
+async function dashboard(storage = new Map(), kiosk = false) {
     const nodes = Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m => [m[1], new Node()]));
     const root = new Node();
     const posts = [];
+    const reads = [];
     const actions = {};
     const blobs = new Map();
+    const selection = {
+        removeAllRanges() { this.selected = null; },
+        addRange(range) { this.selected = range.node; }
+    };
     nodes['test-hostname'].value = 'example.com';
     nodes['ping-target'].value = nodes['trace-target'].value = '';
+    if (kiosk) {
+        Object.assign(nodes.content, {scrollTop: 0, clientHeight: 320, scrollHeight: 900});
+        nodes.content.append(nodes.ip, nodes.interface, nodes.neighbours, nodes.mdns, nodes.dhcp);
+        Object.assign(nodes['settings-content'], {scrollTop: 0, clientHeight: 365, scrollHeight: 830});
+    }
     const api = {
         health: {status: 'ok', version: '0.7', link: 'up', active: false, generation: 1, now: 200, network_manager: 'ok',
                  listeners: {lldp: 'running', cdp: 'running', mdns: 'running'}},
@@ -48,17 +58,29 @@ async function dashboard(storage = new Map()) {
     };
     script.runInNewContext({
         document: {
+            body: {dataset: kiosk ? {kiosk: 'true'} : {}},
             documentElement: root,
             getElementById: id => nodes[id],
+            createRange: () => ({selectNodeContents(node) { this.node = node; }}),
             createElement: tag => { assert.notEqual(tag, 'a'); return new Node(); },
             createElementNS: (ns, tag) => { assert.ok(['svg', 'path'].includes(tag)); return new Node(); },
             createDocumentFragment: () => new Node()
+        },
+        window: {getSelection: () => selection},
+        ResizeObserver: class {
+            constructor(callback) { this.callback = callback; }
+            observe(node) { node.resize = this.callback; }
         },
         fetch: async (url, options) => {
             if (options.method === 'POST') {
                 posts.push({url, body: JSON.parse(options.body), options});
                 const result = await actions[url]();
                 return {ok: result.error == null, json: () => result};
+            }
+            reads.push(url);
+            if (url === '/api/display') {
+                const info = await actions[url]?.();
+                return {ok: Boolean(info), json: () => info};
             }
             assert.equal(url, '/api/snapshot');
             return {ok: api.health != null, json: () => structuredClone(api)};
@@ -75,7 +97,7 @@ async function dashboard(storage = new Map()) {
         nodes['tab-' + name].click();
         return nodes[name === 'interface' ? 'interface-readings' : name].textContent;
     };
-    return {api, nodes, show, refresh: nodes.refresh.click, root, posts, actions, blobs};
+    return {api, nodes, show, refresh: nodes.refresh.click, root, posts, reads, actions, blobs, selection};
 }
 
 test('uses only local assets and renders captured values as text', async () => {
@@ -89,6 +111,61 @@ test('uses only local assets and renders captured values as text', async () => {
     assert.equal(nodes['tab-neighbours']['aria-pressed'], 'true');
     assert.match(show('mdns'), /2 services/);
     assert.equal(nodes.neighbours.hidden, true);
+});
+
+test('only the kiosk binds page controls and each tap leaves one fifth of a screen in view', async () => {
+    const phone = await dashboard();
+    assert.equal(phone.nodes['page-down'].click, undefined);
+    assert.equal(phone.nodes['settings-page-down'].click, undefined);
+
+    const {nodes, refresh} = await dashboard(undefined, true);
+    const up = nodes['page-up'];
+    const down = nodes['page-down'];
+    assert.equal(up.disabled, true);
+    assert.equal(down.disabled, false);
+    down.click();
+    assert.equal(nodes.content.scrollTop, 256);
+    assert.equal(up.disabled, false);
+    await refresh();
+    assert.equal(nodes.content.scrollTop, 256);
+    down.click();
+    down.click();
+    assert.equal(nodes.content.scrollTop, 580);
+    assert.equal(down.disabled, true);
+    nodes.content.scrollHeight += 160;
+    nodes.ip.resize();
+    assert.equal(down.disabled, false);
+    nodes.content.scrollTop = 40;
+    nodes.content.scroll();
+    up.click();
+    assert.equal(nodes.content.scrollTop, 0);
+    assert.equal(up.disabled, true);
+    nodes.content.scrollHeight = nodes.content.clientHeight;
+    nodes.ip.resize();
+    assert.equal(down.disabled, true);
+});
+
+test('Settings pages independently of the readings and adjusts to a resized viewport', async () => {
+    const {nodes} = await dashboard(undefined, true);
+    nodes['page-down'].click();
+    await nodes.settings.click();
+    const area = nodes['settings-content'];
+    const down = nodes['settings-page-down'];
+    const up = nodes['settings-page-up'];
+    down.click();
+    assert.equal(area.scrollTop, 292);
+    area.clientHeight = 250;
+    area.resize();
+    down.click();
+    assert.equal(area.scrollTop, 492);
+    down.click();
+    assert.equal(area.scrollTop, 580);
+    assert.equal(down.disabled, true);
+    up.click();
+    assert.equal(area.scrollTop, 380);
+    assert.equal(down.disabled, false);
+    nodes['close-settings'].click();
+    assert.equal(nodes.content.scrollTop, 256);
 });
 
 test('missing readings never imply a static lease, zero errors or no throughput', async () => {
@@ -186,7 +263,122 @@ test('settings remain open during polling and themes are local to the browser', 
 test('the public dashboard explains private changes without accepting passwords or installing software', () => {
     assert.doesNotMatch(html, /type="password"/i);
     assert.match(html, /ssh -t -o ExitOnForwardFailure=yes -L 127\.0\.0\.1:8765:127\.0\.0\.1:8765 admin@pint\.local sudo pint-hotspot/);
+    assert.match(html, /ssh -t -o ExitOnForwardFailure=yes -L 127\.0\.0\.1:8765:127\.0\.0\.1:8765 admin@pint\.local sudo pint-display/);
+    assert.doesNotMatch(html, /name="mode"|admin-display\.js/);
     for (const cmd of ['check', 'install', 'rollback']) assert.ok(html.includes('sudo pint-update ' + cmd));
+});
+
+test('Settings reads display mode once per opening and selects the right SSH command', async () => {
+    const {nodes, actions, reads, posts, refresh, selection} = await dashboard();
+    assert.deepEqual(reads, ['/api/snapshot']);
+    actions['/api/display'] = () => ({mode: 'headless', detected: false});
+    await nodes.settings.click();
+    await refresh();
+    assert.deepEqual(reads, ['/api/snapshot', '/api/display', '/api/snapshot']);
+    assert.equal(nodes['display-mode'].textContent, 'Headless (phone only)');
+    assert.match(nodes['display-drivers'].textContent, /reboot/);
+    nodes['select-display-command'].click();
+    assert.equal(selection.selected, nodes['display-command']);
+    nodes['select-command'].click();
+    assert.equal(selection.selected, nodes['hotspot-command']);
+    for (const [mode, expected] of [['kiosk', /Kiosk \+ phone/], ['starting', /starting/],
+                                    ['error', /Display error/], ['unknown', /unknown/]]) {
+        nodes['close-settings'].click();
+        actions['/api/display'] = () => ({mode, detected: true});
+        await nodes.settings.click();
+        assert.match(nodes['display-mode'].textContent, expected);
+        assert.match(nodes['display-drivers'].textContent, /drivers detected/);
+    }
+    nodes['close-settings'].click();
+    actions['/api/display'] = () => null;
+    await nodes.settings.click();
+    assert.match(nodes['display-mode'].textContent, /unavailable/);
+    assert.equal(nodes['display-drivers'].textContent, '');
+    assert.deepEqual(posts, []);
+});
+
+test('an old display status cannot replace a later Settings request', async () => {
+    const {nodes, actions} = await dashboard();
+    let finish;
+    actions['/api/display'] = () => new Promise(resolve => { finish = resolve; });
+    const pending = nodes.settings.click();
+    nodes['close-settings'].click();
+    actions['/api/display'] = () => ({mode: 'kiosk', detected: true});
+    await nodes.settings.click();
+    finish({mode: 'headless', detected: false});
+    await pending;
+    assert.equal(nodes['display-mode'].textContent, 'Kiosk + phone');
+});
+
+function displayForm(status, authorised = true) {
+    const page = file('installer/admin-display.html');
+    const nodes = Object.fromEntries([...page.matchAll(/\bid="([^"]+)"/g)].map(m => [m[1], new Node()]));
+    const submissions = [];
+    const mode = {value: ''};
+    nodes.apply.disabled = true;
+    nodes.change.elements = {mode};
+    nodes.change.reset = () => { mode.value = ''; };
+    let path;
+    new vm.Script(file('installer/admin-display.js')).runInNewContext({
+        document: {getElementById: id => nodes[id]},
+        location: {hash: authorised ? '#test-only' : ''},
+        history: {replaceState: (data, title, next) => { path = next; }},
+        fetch: async (url, options) => {
+            submissions.push({url, ...options});
+            if (!status) throw new Error('Closed');
+            return {status};
+        }
+    });
+    assert.equal(path, '/');
+    return {nodes, submissions, select(value) { mode.value = value; nodes.change.change(); },
+        submit() { return nodes.change.submit({preventDefault() {}}); }};
+}
+
+test('the private display form requires a session, explicit choice and one submission', async () => {
+    const page = file('installer/admin-display.html');
+    assert.match(page, /src="\/admin-display\.js"/);
+    assert.match(page, /href="\/admin\.css"/);
+    assert.doesNotMatch(page, / checked/);
+    const blocked = displayForm(200, false);
+    assert.equal(blocked.nodes.change.hidden, true);
+    blocked.select('kiosk');
+    await blocked.submit();
+    assert.deepEqual(blocked.submissions, []);
+    const {select, submit, submissions, nodes} = displayForm(202);
+    await submit();
+    select('other');
+    await submit();
+    select('kiosk');
+    assert.equal(nodes.apply.disabled, false);
+    assert.deepEqual(submissions, []);
+    const applying = submit();
+    assert.equal(nodes.apply.disabled, true);
+    assert.equal(nodes['display-modes'].disabled, true);
+    await submit();
+    await applying;
+    assert.equal(submissions.length, 1);
+    const [request] = submissions;
+    assert.equal(request.url, '/display');
+    assert.equal(request.method, 'POST');
+    assert.equal(request.body, 'kiosk');
+    assert.equal(request.headers['Content-Type'], 'text/plain');
+    assert.equal(request.headers['X-PiNT-Session'], 'test-only');
+    assert.equal(request.credentials, 'omit');
+    assert.equal(request.redirect, 'error');
+    assert.equal(nodes.change.hidden, true);
+    assert.match(nodes.status.textContent, /Reboot the Pi when ready/);
+});
+
+test('the private display form distinguishes completion, busy, expiry and failure', async () => {
+    for (const [code, expected] of [[200, /Headless.*applied/], [409, /busy/],
+                                  [410, /expired/], [500, /unsuccessful/], [null, /closed/]]) {
+        const {nodes, submissions, select, submit} = displayForm(code);
+        select('headless');
+        await submit();
+        assert.equal(submissions[0].body, 'headless');
+        assert.match(nodes.status.textContent, expected);
+        assert.equal(nodes.change.hidden, true);
+    }
 });
 
 test('checking for updates is explicit and an error cannot leave an old version visible', async () => {

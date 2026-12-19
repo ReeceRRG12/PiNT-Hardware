@@ -64,7 +64,7 @@ def unpack(data, sha, target):
             if len(parts) < 2 or not 0 <= member.size <= 4 * 1024 * 1024:
                 raise ValueError("Invalid file in release archive.")
             if parts[1] not in ("app.py", "requirements.txt", "pint", "templates", "static",
-                                "config", "installer"):
+                                "config", "installer", "kiosk"):
                 continue
             path = target.joinpath(*parts[1:])
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -74,7 +74,7 @@ def unpack(data, sha, target):
 
 def compatibility_files(root):
     files = {"requirements.txt": trusted(root / "requirements.txt").read_bytes()}
-    for folder in ("config", "installer"):
+    for folder in ("config", "installer", "kiosk"):
         for entry in trusted(root / folder, directory=True).iterdir():
             if entry.name != "__pycache__":
                 files[str(entry.relative_to(root))] = trusted(entry).read_bytes()

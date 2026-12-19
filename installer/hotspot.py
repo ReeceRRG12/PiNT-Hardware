@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""One-use password form over an SSH tunnel. No admin route on the public dashboard."""
+"""Private, one-use SSH forms and the PiNT hotspot password change."""
 
 import fcntl
 import hmac
@@ -22,6 +22,7 @@ ADDRESS = ("127.0.0.1", 8765)
 HOST = f"{ADDRESS[0]}:{ADDRESS[1]}"
 ORIGIN = "http://" + HOST
 ASSETS = TOOLS / "installer"
+LOCK = Path("/run/pint-install.lock")
 FILES = {"/": ("admin.html", "text/html"), "/admin.css": ("admin.css", "text/css"),
          "/admin.js": ("admin.js", "text/javascript")}
 
@@ -65,6 +66,10 @@ def rotate(password):
 
 class Form(BaseHTTPRequestHandler):
     timeout = 5
+    endpoint = "/password"
+    files = FILES
+    lengths = range(12, 64)
+    valid = staticmethod(install.valid_password)
 
     def log_message(self, *args):
         pass  # Never log a request, link or credential.
@@ -83,23 +88,28 @@ class Form(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if self.headers.get("Host") != HOST or self.path not in FILES:
+        if self.headers.get_all("Host") != [HOST] or self.path not in self.files:
             return self.reply(404)
-        name, kind = FILES[self.path]
+        name, kind = self.files[self.path]
         self.reply(200, (ASSETS / name).read_bytes(), kind)
 
     def do_POST(self):
         supplied = self.headers.get("X-PiNT-Session", "")
-        if (self.path != "/password" or self.headers.get("Host") != HOST
-                or self.headers.get("Origin") != ORIGIN or not supplied.isascii()
+        if (self.path != self.endpoint or self.headers.get_all("Host") != [HOST]
+                or self.headers.get_all("Origin") != [ORIGIN] or not supplied.isascii()
+                or self.headers.get_all("X-PiNT-Session") != [supplied]
                 or not hmac.compare_digest(supplied, self.server.token)):
             return self.reply(403)
         length = self.headers.get("Content-Length", "")
-        if (not re.fullmatch(r"[0-9]{1,2}", length) or not 12 <= int(length) <= 63
-                or self.headers.get_content_type() != "text/plain" or "Transfer-Encoding" in self.headers):
+        kind = self.headers.get("Content-Type", "")
+        if (self.headers.get_all("Content-Length") != [length]
+                or not re.fullmatch(r"[0-9]{1,2}", length) or int(length) not in self.lengths
+                or self.headers.get_all("Content-Type") != [kind]
+                or kind.partition(";")[0].strip().lower() != "text/plain"
+                or "Transfer-Encoding" in self.headers):
             return self.reply(400)
         raw = self.rfile.read(int(length))
-        if len(raw) != int(length) or not raw.isascii() or not install.valid_password(raw.decode()):
+        if len(raw) != int(length) or not raw.isascii() or not self.valid(raw.decode()):
             return self.reply(400)
         if self.server.used or time.monotonic() >= self.server.deadline:
             return self.reply(410)
@@ -107,51 +117,56 @@ class Form(BaseHTTPRequestHandler):
         self.reply(self.server.apply(raw))
 
 
-def serve(server, token, apply):
+def serve(server, token, apply, deadline):
     server.token = token
     server.apply = apply
     server.used = False
-    server.deadline = time.monotonic() + 300
+    server.deadline = deadline
     server.timeout = 1
     while not server.used and time.monotonic() < server.deadline:
         server.handle_request()
 
 
-def apply_once(channel):
-    # Only the parent has privilege. Accept one bounded value, never a command or path.
-    channel.settimeout(310)
-    data = channel.recv(64)
-    if not data:
-        return False
-    if not data.isascii() or not install.valid_password(data.decode()):
-        channel.sendall(b"400")
-        return False
-    with open("/run/pint-install.lock", "w") as lock:
+def apply_locked(form, operation, value):
+    """The privileged process validates the value again before taking the installer lock."""
+    if not form.valid(value):
+        return 400
+    with LOCK.open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            channel.sendall(b"409")
-            return False
-        # Losing the SSH terminal during an AP restart must not prevent recovery.
-        for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-            signal.signal(sig, signal.SIG_IGN)
+            return 409
         try:
-            changed = rotate(data.decode())
+            return operation(value)
         except Exception:
-            channel.sendall(b"500")
-            return False
-    channel.sendall(b"200" if changed else b"204")
-    return True
+            return 500
 
 
-def main():
+def apply_once(channel, form, operation, deadline):
+    # The child can submit one bounded value, never an operation, command or path.
+    channel.settimeout(310)
+    data = channel.recv(64)
+    if not data:
+        return 410
+    if time.monotonic() >= deadline:
+        code = 410
+    elif not data.isascii():
+        code = 400
+    else:
+        code = apply_locked(form, operation, data.decode())
+    channel.sendall(str(code).encode("ascii"))
+    return code
+
+
+def private_session(command, form, operation):
     uid, gid = int(os.environ.get("SUDO_UID", "0")), int(os.environ.get("SUDO_GID", "0"))
     if os.geteuid() or not uid or not gid or not sys.stdout.isatty():
-        sys.exit("Run sudo pint-hotspot as your regular user through the wired SSH tunnel in Settings.")
+        sys.exit(f"Run sudo {command} as your regular user through the wired SSH tunnel in Settings.")
     os.umask(0o077)
-    with HTTPServer(ADDRESS, Form) as server:
+    with HTTPServer(ADDRESS, form) as server:
         parent, child = socket.socketpair(type=socket.SOCK_SEQPACKET)
         token = secrets.token_urlsafe(32)
+        deadline = time.monotonic() + 300
         pid = os.fork()
         if pid == 0:
             parent.close()
@@ -162,19 +177,29 @@ def main():
                 child.sendall(value)
                 return int(child.recv(3))
             with child:
-                serve(server, token, submit)
-            return
+                serve(server, token, submit, deadline)
+            sys.exit(0)
         child.close()
         print("Open this private link on the computer running SSH within five minutes.")
         print(f"{ORIGIN}/#{token}", flush=True)
         try:
             with parent:
-                ok = apply_once(parent)
+                return apply_once(parent, form, operation, deadline)
         finally:
             os.waitpid(pid, 0)
-        if not ok:
-            sys.exit("Session expired or change unsuccessful. Run pint-check to verify the hotspot.")
-        print("Hotspot ready. You may close the private form.")
+
+
+def change_password(password):
+    # Losing the SSH terminal during an AP restart must not prevent recovery.
+    for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, signal.SIG_IGN)
+    return 200 if rotate(password) else 204
+
+
+def main():
+    if private_session("pint-hotspot", Form, change_password) not in (200, 204):
+        sys.exit("Session expired or change unsuccessful. Run pint-check to verify the hotspot.")
+    print("Hotspot ready. You may close the private form.")
 
 
 if __name__ == "__main__":

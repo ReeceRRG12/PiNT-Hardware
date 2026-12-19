@@ -206,6 +206,32 @@ dialog::backdrop { background: #020509a8; }
 .dialog-head h2 { text-transform: none; letter-spacing: -.03em; font-size: 1.3em; color: var(--text); margin: 0; }
 #close-settings { margin-right: -9px; }
 .settings-body { padding: var(--gap); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* The kiosk buttons stay outside each scroll area, clear of the last reading. */
+body[data-kiosk="true"] .dialog-head { flex: none; }
+body[data-kiosk="true"] .settings-body { min-height: 0; flex: 1 1 auto; }
+.page-controls {
+    flex: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 6px var(--inset);
+    border-top: 1px solid var(--border);
+}
+.page-controls button {
+    justify-content: center;
+    min-height: 52px;
+    gap: 6px;
+    border-radius: 9px;
+    border: 1px solid var(--green);
+    color: var(--green);
+    background: var(--accent);
+    font-size: max(14px, 1em);
+    font-weight: 650;
+    user-select: none;
+}
+.page-controls svg { width: 23px; height: 23px; stroke-width: 2.5; }
+.page-controls button:active:enabled { color: var(--accent-ink); background: var(--accent-button); }
+.page-controls button:disabled { color: var(--dim); border-color: var(--border); background: var(--card); opacity: .65; cursor: default; }
 .settings-body article + article { margin-top: var(--gap); }
 .settings-body article > .action, .report-actions { margin-top: 12px; }
 .report-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -219,7 +245,10 @@ dialog::backdrop { background: #020509a8; }
 details { margin-top: 10px; border-top: 1px solid var(--border); }
 summary { min-height: 44px; line-height: 1.4; padding-block: 12px; color: var(--blue); cursor: pointer; font-weight: 600; }
 details:not([open]) { margin-bottom: -8px; }
-#select-command { margin-bottom: 10px; }
+#display-mode { font-weight: 650; margin-bottom: 3px; }
+#display-mode[data-state="error"] { color: var(--amber); }
+#display-drivers:not(:empty) { margin-bottom: 6px; }
+details .action { margin-bottom: 10px; }
 pre { font: .93em/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; background: var(--bg); border-radius: 6px; padding: 10px; user-select: all; }
 #report-preview { margin-bottom: 0; user-select: text; }
 @media (max-width: 780px) {

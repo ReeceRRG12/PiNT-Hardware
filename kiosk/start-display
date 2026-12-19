@@ -5,6 +5,7 @@ set -euo pipefail
 for entry in /sys/class/graphics/fb[0-9]*/name; do
     [[ -r $entry && $(<"$entry") == fb_ili9486 ]] || continue
     fb=${entry%/name}
+    [[ $(<"$fb/virtual_size") == 320,480 && $(<"$fb/bits_per_pixel") == 16 ]] || continue
     device=/dev/${fb##*/}
     break
 done
@@ -13,10 +14,25 @@ if [[ ! -c ${device:-} ]]; then
     exit 1
 fi
 
+grep -qx 'ADS7846 Touchscreen' /sys/class/input/input*/name || {
+    echo 'Waiting for ADS7846 touch input.' >&2
+    exit 1
+}
 dir=/run/pint-display
+mkdir -p "$dir/conf.d"
+# Isolate the kiosk from global X11 screen definitions left by older installers.
+calibration=/etc/X11/xorg.conf.d/99-pint-touch.conf
+if [[ ! -f $calibration ]]; then calibration=/etc/X11/xorg.conf.d/99-calibration.conf; fi
+install -m 0644 "$calibration" "$dir/conf.d/99-touch.conf"
 cat > "$dir/xorg.conf" <<CONF
 Section "ServerFlags"
     Option "AutoAddGPU" "false"
+EndSection
+Section "InputClass"
+    Identifier "PiNT ADS7846"
+    MatchProduct "ADS7846 Touchscreen"
+    MatchDevicePath "/dev/input/event*"
+    Driver "evdev"
 EndSection
 Section "Device"
     Identifier "PiNT LCD"
@@ -36,4 +52,4 @@ printf 'add :0 MIT-MAGIC-COOKIE-1 %s\n' "$cookie" | xauth -f "$dir/Xauthority" s
 chgrp pint-kiosk "$dir/Xauthority"
 chmod 0640 "$dir/Xauthority"
 exec /usr/lib/xorg/Xorg :0 vt7 -nolisten tcp -noreset -nocursor -s 0 -dpms \
-    -auth "$dir/Xauthority" -config "$dir/xorg.conf"
+    -auth "$dir/Xauthority" -config "$dir/xorg.conf" -configdir "$dir/conf.d"

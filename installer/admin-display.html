@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Display mode · PiNT Settings</title>
+    <link rel="stylesheet" href="/admin.css">
+    <script defer src="/admin-display.js"></script>
+</head>
+<body>
+<main class="display-settings">
+    <header><strong>PiNT</strong> / Settings <span>Private session</span></header>
+    <h1>Display mode</h1>
+    <p>The web dashboard stays available on your phone in either mode. PiNT won’t reboot automatically.</p>
+    <form id="change" autocomplete="off">
+        <fieldset id="display-modes">
+            <legend>Choose a mode</legend>
+            <label><input type="radio" name="mode" value="kiosk" required> Kiosk + phone</label>
+            <label><input type="radio" name="mode" value="headless" required> Headless (phone only)</label>
+        </fieldset>
+        <small>Kiosk needs a supported touchscreen. Installing the display software can take several minutes.</small>
+        <button id="apply" type="submit" disabled>Apply display mode</button>
+    </form>
+    <p role="status" id="status">Keep SSH open until the change finishes.</p>
+</main>
+</body>
+</html>

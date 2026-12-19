@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="/static/dashboard.css">
     <script defer src="/static/dashboard.js"></script>
 </head>
-<body>
+<body{% if kiosk %} data-kiosk="true"{% endif %}>
     <header>
         <div class="brand">
             <svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="6" fill="currentColor" stroke="none"/><path d="M6 7h16v11h-5v3h-6v-3H6ZM10 7v4m4-4v4m4-4v4" stroke="#06231e"/></svg>
@@ -81,6 +81,16 @@
         <section id="mdns" aria-labelledby="tab-mdns" hidden></section>
         <section id="dhcp" aria-labelledby="tab-dhcp" hidden></section>
     </main>
+    {% if kiosk %}
+    <div class="page-controls" role="group" aria-label="Scroll readings">
+        <button id="page-up" type="button" aria-controls="content" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 15 7-7 7 7"/></svg>Page up
+        </button>
+        <button id="page-down" type="button" aria-controls="content" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg>Page down
+        </button>
+    </div>
+    {% endif %}
     <dialog id="settings-dialog" aria-labelledby="settings-title">
         <div class="dialog-head">
             <h2 id="settings-title">Settings</h2>
@@ -88,7 +98,7 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>
             </button>
         </div>
-        <div class="settings-body">
+        <div class="settings-body" id="settings-content">
             <article>
                 <h2>Theme</h2>
                 <div class="themes" role="group" aria-label="Theme">
@@ -97,6 +107,21 @@
                     <button type="button" id="theme-contrast" aria-pressed="false">High contrast</button>
                 </div>
                 <p class="hint" id="theme-status">Applies to this browser only.</p>
+            </article>
+            <article aria-labelledby="display-title">
+                <h2 id="display-title">Display mode</h2>
+                <div id="display-info" role="status" aria-atomic="true">
+                    <p id="display-mode"></p>
+                    <p id="display-drivers" class="explain"></p>
+                </div>
+                <p class="explain">Your phone works in both modes. Kiosk needs a supported touchscreen.</p>
+                <details>
+                    <summary>Change display mode</summary>
+                    <p class="explain">On a computer on the wired network, replace the Pi login and hostname with yours, then run</p>
+                    <pre id="display-command">ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 admin@pint.local sudo pint-display</pre>
+                    <button id="select-display-command" class="action" type="button">Select command</button>
+                    <p class="explain">Keep SSH open. Open the private link from Terminal on that computer within five minutes. Choose a mode and apply it there.</p>
+                </details>
             </article>
             <article>
                 <h2>Software updates</h2>
@@ -135,6 +160,16 @@
                 <pre id="report-preview" aria-label="Support report" tabindex="0" hidden></pre>
             </article>
         </div>
+        {% if kiosk %}
+        <div class="page-controls" role="group" aria-label="Scroll settings">
+            <button id="settings-page-up" type="button" aria-controls="settings-content" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 15 7-7 7 7"/></svg>Page up
+            </button>
+            <button id="settings-page-down" type="button" aria-controls="settings-content" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg>Page down
+            </button>
+        </div>
+        {% endif %}
     </dialog>
 </body>
 </html>

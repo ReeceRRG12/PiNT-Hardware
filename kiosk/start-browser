@@ -1,14 +1,40 @@
 #!/bin/bash
 set -euo pipefail
+if [[ ${1:-} == --ready ]]; then
+    # Chromium may enforce a 500px minimum even with --window-size. Fit the
+    # kiosk window after it appears, without changing the phone's viewport.
+    for ((attempt=0; attempt<45; attempt++)); do
+        windows=$(timeout 2 xdotool search --onlyvisible --class '^Chromium$' 2>/dev/null || true)
+        for window in $windows; do
+            [[ $window =~ ^[0-9]+$ ]] || continue
+            title=$(timeout 2 xdotool getwindowname "$window" 2>/dev/null || true)
+            [[ $title == "PiNT "* ]] || continue
+            timeout 2 xdotool windowmove "$window" 0 0 windowsize "$window" 320 480 || continue
+            sleep 1
+            if info=$(timeout 2 xwininfo -id "$window" 2>/dev/null) &&
+                [[ $info == *'Map State: IsViewable'* && $info == *'320x480+0+0'* ]]; then
+                exit 0
+            fi
+        done
+        sleep 1
+    done
+    echo 'Timed out waiting for the PiNT browser window.' >&2
+    exit 1
+fi
 # A degraded listener or unplugged cable must not hide the diagnostics.
 for ((attempt=0; attempt<30; attempt++)); do
-    if xdpyinfo >/dev/null 2>&1 &&
+    if timeout 2 xdpyinfo >/dev/null 2>&1 &&
         health=$(curl --noproxy '*' -s --max-time 2 http://127.0.0.1:5000/api/health) &&
         [[ $health == *'"status"'* ]]; then
+        # Older app builds retained for rollback have no dedicated kiosk URL.
+        url=http://127.0.0.1:5000/kiosk
+        if ! curl --noproxy '*' -fs --max-time 2 -o /dev/null "$url"; then
+            url=http://127.0.0.1:5000/
+        fi
         exec dbus-run-session -- /usr/bin/chromium --kiosk --no-first-run \
-            --noerrdialogs --disable-infobars --disable-background-networking \
+            --noerrdialogs --disable-infobars --disable-background-networking --no-default-browser-check \
             --window-size=320,480 --window-position=0,0 --ozone-platform=x11 \
-            http://127.0.0.1:5000/
+            "$url"
     fi
     sleep 1
 done

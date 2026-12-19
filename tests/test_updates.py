@@ -17,6 +17,7 @@ from pint import releases
 
 SHA = "3e" * 20
 CONFIG = {
+    "kiosk/install.sh": b"echo kiosk\n",
     "config/pint.service": b"User=pint-svc\n",
     "installer/install.py": b"raise AssertionError('remote installer executed')\n",
     "installer/check.py": b"local diagnostic\n",
@@ -167,7 +168,7 @@ class UpdateTests(unittest.TestCase):
             if path.is_relative_to(tools):
                 install.atomic_write(path, data, mode)
         baseline = {"requirements.txt": (source / "requirements.txt").read_bytes()}
-        for directory in ("installer", "config"):
+        for directory in ("installer", "config", "kiosk"):
             for path in (source / directory).iterdir():
                 if path.is_file() and not path.name.startswith("."):
                     baseline[str(path.relative_to(source))] = path.read_bytes()

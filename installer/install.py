@@ -116,13 +116,9 @@ def preflight(args):
             (SYSTEMD / "pint.service", PROFILE, ENV, PREFIX / "current")):
         raise ValueError("Existing PiNT files detected. Use a fresh card for the first install.")
     if args.kiosk is None:
-        if os_name == "bookworm":
-            args.kiosk = input("Configure the optional MPI3501 touchscreen? [y/N] ").lower() in ("y", "yes")
-        else:
-            args.kiosk = False
-            print("Trixie detected. Installing the dashboard and hotspot only.")
-    if args.kiosk and os_name != "bookworm":
-        raise ValueError("Use Raspberry Pi OS (Legacy, 64-bit) Lite Bookworm for the MPI3501.")
+        args.kiosk = input("Configure the optional MPI3501 touchscreen? [y/N] ").lower() in ("y", "yes")
+    if args.kiosk:
+        run("bash", "kiosk/install.sh", "check", cwd=SOURCE)
     if args.active is None:
         args.active = ENV.exists() and "PINT_ACTIVE=1" in ENV.read_text().splitlines()
     if args.active:
@@ -171,9 +167,11 @@ def render_config(active):
         CHECK: ((SOURCE / "installer/check.py").read_text(), 0o755),
         ADMIN / "pint-update": ((SOURCE / "installer/update.py").read_text(), 0o755),
         ADMIN / "pint-hotspot": ((SOURCE / "installer/hotspot.py").read_text(), 0o755),
+        ADMIN / "pint-display": ((SOURCE / "installer/display.py").read_text(), 0o755),
     }
     # Keep privileged helpers independent of the active web application.
-    for pattern in ("installer/*.py", "installer/admin.*", "config/*",
+    for pattern in ("installer/*.py", "installer/admin*.html", "installer/admin*.js", "installer/admin.css",
+                    "config/*", "kiosk/*",
                     "requirements.txt", "pint/VERSION", "pint/releases.py"):
         for path in SOURCE.glob(pattern):
             if path.is_file() and not path.is_symlink():
@@ -377,10 +375,14 @@ def install(args):
     finally:
         signal.signal(signal.SIGHUP, previous_hup)
     # Keep credentials visible at the end, even if the optional screen setup fails.
+    reboot_needed = False
     try:
         if args.kiosk:
             print("Setting up the optional display. The web dashboard is already installed.")
-            run("bash", "kiosk/install.sh", cwd=SOURCE)
+            display = run("bash", "kiosk/install.sh", "kiosk", cwd=SOURCE, check=False)
+            reboot_needed = display.returncode == 10
+            if not reboot_needed:
+                display.check_returncode()
     finally:
         print(f"\nDashboard ready. Join Wi-Fi PiNT, then open http://{HOTSPOT}:5000")
         if not new_hotspot:
@@ -390,7 +392,7 @@ def install(args):
         else:
             print(f"Read the root-only psk entry in {PROFILE} for the hotspot password.")
         print("Discovery mode:", "active" if args.active else "passive")
-    if args.kiosk:
+    if reboot_needed:
         if input("Schedule a reboot in one minute to enable the display? [y/N] ").lower() in ("y", "yes"):
             run("shutdown", "-r", "+1")
 

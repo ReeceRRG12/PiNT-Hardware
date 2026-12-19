@@ -70,7 +70,9 @@ def preview():
 
     @app.app.before_request
     def demo_actions():
-        # The preview must never probe a real port or contact GitHub.
+        # The preview must never inspect local hardware, probe a real port or contact GitHub.
+        if request.path == "/api/display" and request.method in ("GET", "HEAD"):
+            return {"mode": "kiosk", "detected": True}
         if request.method != "POST":
             return None
         if request.path == "/api/connectivity":

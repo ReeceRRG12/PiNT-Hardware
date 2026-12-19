@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Manage just the PiNT block on Raspberry Pi OS Bookworm's boot partition."""
+"""Manage only the PiNT block on Raspberry Pi OS Lite's boot partition."""
 
 import argparse
 import os
@@ -23,6 +23,31 @@ OTHER_DISPLAY = re.compile(
     r"^\s*dtoverlay\s*=\s*(?:tft35a|mhs35|waveshare35a|piscreen|ads7846|fbtft|spi0-)",
     re.I | re.M,
 )
+LEGACY = re.compile(r"^\s*dtoverlay\s*=\s*tft35a[:,]rotate=(?:0|180)\s*(?:#.*)?$", re.I)
+
+
+def panel_ready(sysfs=Path("/sys/class")):
+    for fb in (sysfs / "graphics").glob("fb[0-9]*"):
+        if ((fb / "name").read_text().strip() == "fb_ili9486"
+                and (fb / "virtual_size").read_text().strip() == "320,480"
+                and (fb / "bits_per_pixel").read_text().strip() == "16"):
+            return any(item.read_text().strip() == "ADS7846 Touchscreen"
+                       for item in (sysfs / "input").glob("input*/name"))
+    return False
+
+
+def display_plan(path=BOOT):
+    """Keep a working legacy panel, or use PiNT's own overlay on a clean card."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"Expected a regular file at {path}")
+    original = path.read_text()
+    overlays = [line for line in original.splitlines() if OTHER_DISPLAY.match(line)]
+    if len(overlays) == 1 and LEGACY.fullmatch(overlays[0]) and BEGIN not in original and END not in original:
+        if panel_ready():
+            return "legacy"
+        raise ValueError("Existing tft35a overlay without a working portrait display and touch pair.")
+    update_config(original, True)
+    return "ready" if BEGIN in original and panel_ready() else "boot"
 
 
 def update_config(original, enabled):
@@ -75,8 +100,12 @@ def configure(operation, path=BOOT, backup=BACKUP):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("check", "enable", "remove"))
+    parser.add_argument("operation", choices=("check", "enable", "remove", "plan"))
     try:
-        configure(parser.parse_args().operation)
+        operation = parser.parse_args().operation
+        if operation == "plan":
+            print(display_plan())
+        else:
+            configure(operation)
     except (ValueError, OSError) as exc:
         raise SystemExit(f"PiNT display configuration failed: {exc}") from exc
