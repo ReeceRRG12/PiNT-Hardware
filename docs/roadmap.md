@@ -1,5 +1,9 @@
 # PiNT Hardware roadmap
 
+## v0.8
+
+The [wired endpoint](flow.md) offers temporary standard iPerf3 over Ethernet. Start and stop it over authorised SSH and read its status on Link. The [bench checklist](bench.md#v08-wired-endpoint-acceptance) records the isolated Linux results and remaining Pi checks. Managed sessions require a [verified Flow host interface](flow-integration.md).
+
 ## v0.7.2
 
 The dashboard, kiosk and browser tab use the PiNT Hardware icon. The [app updater](../README.md#local-installation-and-updates) can apply this patch to v0.7.1 without a full installation.

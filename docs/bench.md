@@ -1,5 +1,88 @@
 # PiNT bench checklist
 
+## v0.8 wired endpoint acceptance
+
+The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
+
+### Local evidence
+
+| Check | Observed result |
+| --- | --- |
+| Endpoint control | Passed offline. No listener at startup or page load, passive default, administrator and browser boundaries, trusted path checks, missing and incompatible binaries, multiple addresses, missing link or lease, stale data and read-only state. |
+| Temporary server | Real loopback fixture passed expiry and explicit Stop while connected. The owned listener closed and another listener remained reachable. Fixtures covered concurrent starts, occupied ports, one-off exit, failure, privilege and inode checks, both ingress protocols, changed attachment and cleanup. Real iPerf3 TCP forward, reverse and UDP passed in both isolated ARM64 guests below. |
+| Managed Flow | Simulated only. Two reservations, four-station directional warnings, identity and stale session refusal, disconnect, expiry, partial allocation, cancellation and changed attachment passed. Real managed session **Pending** a [verified contract](flow-integration.md). |
+| Phone and kiosk | Chrome with fictional data passed Off, missing link, listening, port busy, low voltage and expired at 390 × 844 and 320 × 480. The live card fitted and expanded guidance stayed within the width. Requests were intercepted locally. No real endpoint or sensor calls, and control posts rejected. |
+| Power and recovery | Offline fixtures passed crash cleanup, stale or consumed request rejection, monitor replacement, empty runtime state after restart, health warnings, report redaction and rollback ordering. No destructive power test. |
+| Regression | On 19 December 2026, Python 3.11 and 3.13 each ran 201 tests with 200 passes and one real-engine skip. All 23 Node tests passed. ShellCheck, JavaScript syntax and diff checks passed. Linux endpoint service and filter checks passed in both guests. NetworkManager, dnsmasq, full ARM64 packaging and physical checks remain **Pending**. The host and Pi services were untouched. |
+
+Follow [Contributing](../CONTRIBUTING.md) for the Python requirements. These are the offline checks with the two local environments and Chrome available. The loopback integration test uses a short-lived socket bound to 127.0.0.1 and runs the real engine only when /usr/bin/iperf3 is present under a non-root test user.
+
+```sh
+for v in 3.11 3.13; do
+    "$PINT_TOOLS/venv$v/bin/python" -B -m unittest discover -s tests
+done
+node --test tests/*.js
+node --check static/dashboard.js
+shellcheck bootstrap.sh setup.command install.sh kiosk/install.sh kiosk/start-*
+git diff --check
+PYTHON="$PINT_TOOLS/venv3.13/bin/python" node tests/flow-preview.cjs
+```
+
+Set `PINT_TOOLS` to the directory holding the two virtual environments. The optional last check needs Chrome and Node Playwright available via local modules or `NODE_PATH`. To explore manually, run `.venv/bin/python tests/preview.py --flow listening` and select Link on [phone](http://127.0.0.1:5050/) or [kiosk](http://127.0.0.1:5050/kiosk). Repeat with `no-link`, `busy`, `power`, `expired` and `off`. The scenes are simulations.
+
+### Isolated Linux verification on 19 December 2026
+
+An Apple Virtualization guest booted a disposable Debian Bookworm ARM64 userspace and kernel 6.1.0-50-arm64 with systemd 252, nftables 1.0.6 and iPerf3 3.12. No external NIC or host mount was attached. Two network namespaces connected by veth pairs represented the lab and management peers. The monitor supplied fictional context with the live kernel carrier count. The hotspot service was a stand-in. The endpoint unit, privileged helper, unprivileged engine, kernel sockets, firewall and systemd lifecycle were real.
+
+- The non-root repository test `test_flow_service.LoopbackTests.test_real_iperf3_one_off` passed. Through the actual endpoint on the virtual wired port, 1-second runs with a 1 Mbit/s target reported 131,072 received bytes for TCP upload and reverse, and 125,976 for UDP. These are functional checks only.
+- `systemd-analyze verify --man=no /etc/systemd/system/pint-endpoint.service` passed. The package firewall loaded using `nft -f` inside the guest. Diagnostics verified the socket owner and temporary rules. The child ran as UID 991 with zero effective capabilities and NoNewPrivs set. Duplicate Start was refused.
+- Neither management peer target (hotspot address or wired address) accepted the test. Independent input counters before and after the guard saw one TCP and one UDP packet destined for the wired address before filtering and zero after. The virtual wired peer could not reach port 5000. Both forwarding drops remained installed. Actual Wi-Fi, DHCP, dashboard proxy and forwarding behaviour require the physical checks.
+- Initial link loss and busy expiry cleaned up but reported Failed. Adding CAP_KILL to the supervisor bounding set let it stop its different-UID child. The rerun reported Interrupted on link loss and monitor restart, Expired during a 10-second lease and Off after one-off use. The child retained zero effective capabilities. All 23 installer tests passed on both supported Python versions after the fix.
+- An occupied port refused startup and the unrelated server survived. Explicit Stop and killing the supervisor with SIGKILL during established tests both cleared the child, TCP/UDP sockets and temporary filter. The management table remained. No automatic restart was observed.
+
+### Trixie ARM64 verification on 19 December 2026
+
+**Passed.** A disposable Apple Virtualization guest ran Debian 13.8 ARM64 packages, Linux `6.12.117+deb13-arm64`, Python 3.13.5, systemd 257.13, nftables 1.1.3 and iPerf3 3.18. Package SHA-256 hashes matched the Debian index. The guest had no external network adapter, host mount or attached disk. As on Bookworm, two network namespaces and veth pairs represented the lab and hotspot peers. The monitor and hotspot were stand-ins. The monitor read the virtual interface's real carrier counter.
+
+| Check | Trixie result |
+| --- | --- |
+| Service and engine | `systemd-analyze verify` passed for the worktree's endpoint unit. The package firewall passed `nft -c` and loaded in the guest. The non-root one-off loopback test passed. A deliberate start bound the selected wired address on 5201. Diagnostics verified ownership and isolation. Duplicate Start was refused. |
+| Privileges | The iPerf3 process ran as UID 991 with NoNewPrivs set and zero effective, permitted, inheritable and ambient capabilities. |
+| Wired client | At a requested 1 Mbit/s for one second, TCP upload and reverse download each reported 131,072 receiver bytes. UDP upload reported 125,976 receiver bytes. These short runs establish interoperability only. |
+| Management isolation | Independent input counters for hotspot traffic to the wired address recorded one TCP and one UDP packet before filtering and zero after. The hotspot address refused both protocols. A wired TCP probe to port 5000 counted once before filtering and zero after. IPv4 forwarding was disabled and both forwarding drops were installed. |
+| Session endings | One-off completed as Off. A 10-second lease expired during an established transfer. Link loss, monitor restart, explicit Stop and supervisor SIGKILL each reported Interrupted. Neither link recovery nor monitor restart reopened the endpoint. |
+| Port ownership and cleanup | A separate server on 5201 caused the expected Failed start with a busy-port warning. Its socket and process survived. After all seven lifecycle cases, checks found no stray iPerf3 child, leased socket, request, owner record, guard record or temporary table. The management table remained unchanged. |
+
+On a separate disconnected boot, all 77 selected repository tests passed as an unprivileged user with no skips. These covered installer and transfer fixtures (23), updates (17), diagnostics (8), engine detection (8), service and loopback (10), filtering (6) and simulated managed sessions (5). No installer ran against a live system. The real Pi radio, dashboard proxy, DHCP, wiring, power and touch checks remain pending.
+
+### Working card baseline on 19 December 2026
+
+The tester confirmed independent power, a phone connected to the PiNT hotspot and a brief disconnect and reconnect on the same Ethernet socket. The wired Mac used the saved SSH host key. The Pi 4 Model B Rev 1.5 ran Trixie arm64, kernel `6.12.75+rpt-rpi-v8`, PiNT v0.7.1 in passive mode, with Docker active. The image date was unavailable. PiNT v0.8, iPerf3 and the managed Flow host were all absent. No installation, service change or reboot took place.
+
+| Check | Physical observations |
+| --- | --- |
+| Health and power | All 15 installed `pint-check` checks passed before and after the cable move. CPU temperature sampled between 57.5 and 59.4 °C. `vcgencmd get_throttled` returned `0x0` before and after. No current or historical flags were set at those readings. |
+| Discovery and link | 1 Gbit/s full duplex on both readings. LLDP supplied switch and port identifiers. No VLAN was advertised, so the effective VLAN remains unconfirmed. The recovered connection had ten lease options, two DNS entries, a gateway and zero receive or transmit errors or drops in the new session. |
+| Cable reset | A bounded RAM-only sampler captured 69 snapshots. All were healthy and passive with no listening sockets observed on TCP or UDP 5201 to 5204. The session generation advanced from 1 to 2 to 3. All 13 Link down snapshots had cleared the address, lease options, neighbours, mDNS and graph. The new session started at zero. The address and lease reappeared about 6 seconds after Link up and LLDP after about 21 seconds. |
+| Management isolation | The wired Mac timed out connecting to the Pi's Ethernet address on TCP 5000. Dashboard bindings and Wi-Fi-only DHCP configuration passed the installed checks. Kernel IPv4 forwarding was enabled and IPv6 forwarding disabled. The live PiNT nftables table contained both hotspot forwarding drops and the wired dashboard block. End-to-end forwarding and hotspot access to an active test listener remain pending. |
+| Phone and kiosk | The Pi detected a 320 × 480 16-bit ILI9486 panel and ADS7846 touch controller. Chromium used the local kiosk URL. The tester confirmed Link, Page down, Page up, Settings, touch alignment and layout worked, and both screens showed Link down and recovered. |
+| Privacy and recovery | Both dashboard routes returned HTTP 200. The support preview contained no observed network or port identifiers beyond a hostname match with the fixed PiNT product heading, and no IPv4, MAC or credential markers. The monitor, hotspot, display, kiosk and Docker were active with zero reported restarts. The temporary RAM record was removed and the SSH connection closed. |
+
+Behaviour under load on the Pi remains unverified. No live endpoint, traffic measurement, active-test cancellation, cold boot or rollback was attempted on the working card.
+
+### Physical checks
+
+Use a spare card and an authorised isolated network. Record each run separately for Bookworm and Trixie Lite arm64. Neither platform has been physically tested for this change. Record the OS image and kernel, Pi model, power and wiring, Hardware build, engine version, observation and sanitised evidence in each row. Keep secrets, captures and identifiers out of shared evidence.
+
+| Check | OS, model, wiring | Build, engine | Observed result | Evidence |
+| --- | --- | --- | --- | --- |
+| 1. Boot on independent power without Ethernet. Check local dashboard and no listener. Attach the cable and verify switch, port, advertised VLAN and link. Confirm no automatic start. | Pending | Pending | Pending | Pending |
+| 2. Authorise one listener. Check UID, capabilities, exact bind, socket owner and active nft rules. Wired lab client reaches 5201 and cannot reach private dashboard. Hotspot peer cannot test on either Pi address via TCP or UDP. Confirm no forwarding and hotspot-only DHCP. | Pending | Pending | Pending | Pending |
+| 3. Use a laptop on the AP under test for short forward and reverse tests and a conservative UDP test. Save in Beacon. Compare wired baseline, speed, CPU and power warnings. Low throughput alone cannot diagnose interference. | Pending | Pending | Pending | Pending |
+| 4. Check one-off mode, explicit Stop, expiry during load and no stale sockets or filter. Where supported, verify two independent stations on distinct assigned ports and compare a faster reference. | Pending | Pending | Pending | Pending |
+| 5. On independent power move the cable during a test. Verify cancellation, cleared context and no automatic return. Shut down cleanly before a PoE move. Boot with Flow off. Simulate sudden loss only in software. | Pending | Pending | Pending | Pending |
+| 6. Check phone, physical touch and paging, themes, headless setup without engines, management isolation, discovery, all Link tools, redaction, update and rollback during a lease. Check retained password, passive mode, wired settings, SSH and display drivers. | Pending | Pending | Pending | Pending |
+
 ## v0.7.2 release checks
 
 Chrome loaded the new header, browser and touch icons with simulated readings. The header fitted at 320 × 480 in the kiosk and at 390 × 844 and 1366 × 865 on the dashboard in all three themes. The tests included both icon files in the staged application. All 162 Python tests passed on 3.11 and 3.13, along with 21 dashboard tests.

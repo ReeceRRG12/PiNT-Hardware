@@ -93,7 +93,9 @@ class ActionTests(unittest.TestCase):
         for gateway in ("192.0.2.1", None):
             self.gateway.return_value = gateway
             response = self.client.get("/api/snapshot")
-            self.assertEqual(response.json, {**self.before, "ping_gateway": gateway})
+            data = response.json
+            self.assertEqual(data.pop("flow")["state"], "off")
+            self.assertEqual(data, {**self.before, "ping_gateway": gateway})
             self.gateway.assert_called_with(self.before)
         self.run.assert_not_called()
         self.manual.assert_not_called()

@@ -73,6 +73,18 @@ def _measure(fn):
         return "Unavailable"
 
 
+def endpoint_summary(data):
+    allowed = ("off", "ready", "waiting", "no-link", "missing", "incompatible", "starting",
+               "listening", "stopping", "expired", "failed", "interrupted")
+    result = {"state": data["state"] if data.get("state") in allowed else "off"}
+    if re.fullmatch(r"3\.\d{1,3}(?:\.\d{1,3})?", str(data.get("version"))):
+        result["version"] = data["version"]
+    for key in ("isolation", "ownership"):
+        result[key] = "verified" if data.get(key) == "verified" else "unknown"
+    result["bind"] = "selected" if data.get("address") or data.get("bind") == "selected" else "none"
+    return result
+
+
 def report(health):
     def state(value, options):
         return value if value in options else "Unknown"
@@ -89,6 +101,8 @@ def report(health):
         "Discovery: " + ("active" if health.get("active") is True else "passive"),
         "Monitor: " + state(health.get("status"), ("starting", "ok", "degraded")),
     ]
+    endpoint = endpoint_summary(health.get("endpoint", {}))
+    lines.append("Wired endpoint: " + endpoint["state"] + " · iPerf3 " + endpoint.get("version", "unknown"))
     for name in ("lldp", "cdp", "mdns"):
         value = health.get("listeners", {}).get(name)
         lines.append(name.upper() + ": " + state(value, ("running", "starting", "error")))

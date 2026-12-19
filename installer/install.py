@@ -115,6 +115,10 @@ def preflight(args):
     if not (PREFIX / "current").is_symlink() and any(path.exists() for path in
             (SYSTEMD / "pint.service", PROFILE, ENV, PREFIX / "current")):
         raise ValueError("Existing PiNT files detected. Use a fresh card for the first install.")
+    for command, source in ((ADMIN / "pint-flow", "installer/flow.py"),
+                            (SYSTEMD / "pint-endpoint.service", "config/pint-endpoint.service")):
+        if command.exists() and not (PREFIX / "tools" / source).is_file():
+            raise ValueError(f"Existing {command.name} needs checking before setup.")
     if args.kiosk is None:
         args.kiosk = input("Configure the optional MPI3501 touchscreen? [y/N] ").lower() in ("y", "yes")
     if args.kiosk:
@@ -165,6 +169,7 @@ def render_config(active):
         PROFILE: (profile, 0o600),
         ENV: (f"PINT_ACTIVE={int(active)}\n", 0o600),
         CHECK: ((SOURCE / "installer/check.py").read_text(), 0o755),
+        ADMIN / "pint-flow": ((SOURCE / "installer/flow.py").read_text(), 0o755),
         ADMIN / "pint-update": ((SOURCE / "installer/update.py").read_text(), 0o755),
         ADMIN / "pint-hotspot": ((SOURCE / "installer/hotspot.py").read_text(), 0o755),
         ADMIN / "pint-display": ((SOURCE / "installer/display.py").read_text(), 0o755),
@@ -178,7 +183,7 @@ def render_config(active):
                 files[PREFIX / "tools" / path.relative_to(SOURCE)] = (path.read_text(), 0o644)
     for name in ("dnsmasq.conf", "firewall.nft"):
         files[ENV.parent / name] = ((CONFIG / name).read_text(), 0o644)
-    for name in (*UNITS, "pint-web.service"):
+    for name in (*UNITS, "pint-web.service", "pint-endpoint.service"):
         files[SYSTEMD / name] = ((CONFIG / name).read_text(), 0o644)
     return files, password
 
@@ -195,15 +200,15 @@ def atomic_write(path, content, mode):
             Path(handle.name).unlink(missing_ok=True)
 
 
-def ensure_account():
-    existing = run("getent", "passwd", "pint-svc", capture=True, check=False)
+def ensure_account(name="pint-svc"):
+    existing = run("getent", "passwd", name, capture=True, check=False)
     if existing.returncode == 0:
         fields = existing.stdout.strip().split(":")
         if fields[-2:] != ["/nonexistent", "/usr/sbin/nologin"] or fields[2] == "0":
-            raise ValueError("Existing pint-svc account is not a PiNT service user.")
+            raise ValueError(f"Existing {name} account is not a PiNT service user.")
     else:
         run("useradd", "--system", "--user-group", "--no-create-home", "--home-dir",
-            "/nonexistent", "--shell", "/usr/sbin/nologin", "pint-svc")
+            "/nonexistent", "--shell", "/usr/sbin/nologin", name)
 
 
 def stage_release():
@@ -291,7 +296,15 @@ def start_services(version=VERSION):
     run("systemctl", "enable", *UNITS)
 
 
+def stop_endpoint():
+    # Both activation paths hold the same lock as pint-flow start. Finish
+    # ExecStopPost with the original tools before replacing any files.
+    if (PREFIX / "tools/config/pint-endpoint.service").is_file():
+        run("systemctl", "stop", "pint-endpoint.service")
+
+
 def activate(release, files):
+    stop_endpoint()
     current = PREFIX / "current"
     old = current.resolve(strict=True) if current.is_symlink() else None
     backup = BACKUPS / release.name
@@ -361,6 +374,7 @@ def install(args):
         raise ValueError("An existing nftables table named pint needs checking before installing.")
     wifi_country()
     ensure_account()
+    ensure_account("pint-endpoint")
     print("Preparing an isolated PiNT release…")
     release = stage_release()
     print("Starting PiNT and checking packet listeners and hotspot…")

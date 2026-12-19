@@ -112,6 +112,18 @@ def checks():
     })
 
     data = health()
+    endpoint = data.get("endpoint")
+    if isinstance(endpoint, dict):
+        # Only supervisor codes. No raw interface, peer or command output.
+        codes = ("off", "ready", "waiting", "no-link", "missing", "incompatible", "starting",
+                 "listening", "stopping", "expired", "failed", "interrupted")
+        state = endpoint.get("state")
+        version = str(endpoint.get("version"))
+        print("[INFO] Optional endpoint", state if state in codes else "unknown",
+              "iPerf3", version if re.fullmatch(r"3\.\d{1,3}(?:\.\d{1,3})?", version) else "unknown",
+              "bind", "selected" if endpoint.get("bind") == "selected" else "none",
+              "ownership", "verified" if endpoint.get("ownership") == "verified" else "unknown",
+              "isolation", "verified" if endpoint.get("isolation") == "verified" else "unknown")
     version = expected_version()
     yield "PiNT API responding", (
         version is not None and data.get("version") == version and isinstance(data.get("active"), bool)

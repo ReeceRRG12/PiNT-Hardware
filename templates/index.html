@@ -56,6 +56,33 @@
     <main id="content">
         <section id="ip" aria-labelledby="tab-ip">Reading the current port…</section>
         <section id="interface" aria-labelledby="tab-interface" hidden>
+            <article id="flow" class="wide" hidden>
+                <div class="card-head">
+                    <h2 id="flow-role">Flow · Wired server</h2>
+                    <strong id="flow-state" role="status"></strong>
+                </div>
+                <p id="flow-target" class="port"></p>
+                <div id="flow-lease" class="readings"></div>
+                <p id="flow-warning" class="amber"></p>
+                <p id="flow-stop">Stop over authorised SSH with <code>sudo pint-flow stop</code></p>
+                <small id="flow-updated"></small>
+                <details id="flow-guide">
+                    <summary>Endpoint guide</summary>
+                    <div id="flow-standard">
+                        <p>Any permitted client that can reach this server can test without pairing. UDP tests also need TCP control on the same port.</p>
+                        <div id="flow-clients">
+                            <p class="hint">Keep the laptop on the AP under test. In Beacon or Flow, select standard iPerf3 and enter the wired address and port above.</p>
+                            <p class="hint">Client upload · Pi receives</p>
+                            <pre id="flow-upload"></pre>
+                            <p>Client download · Pi sends</p>
+                            <pre id="flow-download"></pre>
+                            <p>The graph shows all interface traffic. Read individual results on the client.</p>
+                        </div>
+                        <p class="hint" id="flow-start"></p>
+                    </div>
+                    <p class="hint">For checks, run <code>sudo pint-flow diagnostics</code> over authorised SSH. Shut down the Pi before disconnecting power or PoE.</p>
+                </details>
+            </article>
             <article id="network-test" class="wide">
                 <h2>Network tests · eth0</h2>
                 <div class="tools" role="group" aria-label="Network test">

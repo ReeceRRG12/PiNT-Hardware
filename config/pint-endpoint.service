@@ -1,0 +1,27 @@
+[Unit]
+Description=Temporary authorised PiNT wired endpoint
+BindsTo=pint.service pint-hotspot.service
+After=pint.service pint-hotspot.service
+ConditionPathExists=/run/pint-flow/request
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 -I -B /opt/pint/tools/installer/flow_service.py
+ExecStopPost=/usr/bin/python3 -I -B /opt/pint/tools/installer/flow_service.py cleanup
+Restart=no
+KillMode=control-group
+TimeoutStartSec=15
+TimeoutStopSec=5
+RuntimeMaxSec=600
+NoNewPrivileges=yes
+# The supervisor must be able to stop its child after dropping the child's UID.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_DAC_READ_SEARCH CAP_SYS_PTRACE CAP_KILL
+ProtectSystem=strict
+ReadWritePaths=/run/pint-flow
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LimitCORE=0

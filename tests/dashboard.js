@@ -175,6 +175,69 @@ test('missing readings never imply a static lease, zero errors or no throughput'
     assert.match(show('interface'), /TX dropped 1.*Interface totals.*TX dropped Unknown/);
 });
 
+test('Flow stays read-only on Link and reports only the engine state', async () => {
+    const {api, show, refresh, nodes, posts, reads} = await dashboard();
+    show('interface');
+    assert.equal(nodes.flow.hidden, true);
+    api.interface.rx_bps = 990000000;
+    api.flow = {mode: 'standard', address: '192.0.2.10', port: 5201, updated: 200};
+    for (const [state, text] of Object.entries({
+        off: 'Off', 'no-link': 'No wired link', waiting: 'Waiting for address', missing: 'Engine missing',
+        incompatible: 'Incompatible version', ready: 'Ready to start', starting: 'Starting',
+        stopping: 'Stopping', expired: 'Expired', interrupted: 'Interrupted', failed: 'Failed'
+    })) {
+        api.flow.state = state;
+        await refresh();
+        assert.equal(nodes['flow-state'].textContent, text);
+        assert.equal(nodes['flow-start'].textContent.includes('sudo pint-flow start --address 192.0.2.10'), state === 'ready');
+        assert.equal(nodes['flow-target'].textContent, '');
+        assert.equal(nodes['flow-clients'].hidden, true);
+    }
+    assert.doesNotMatch(html.match(/<article id="flow"[^]*?<\/article>/)[0], /<(button|input|form|a)\b/);
+    assert.deepEqual(posts, []);
+    assert.deepEqual([...new Set(reads)], ['/api/snapshot']);
+});
+
+test('Flow shows a verified target, directions and deadline, clearing stale instructions on refresh', async () => {
+    const {api, show, refresh, nodes, posts} = await dashboard(undefined, true);
+    api.flow = {mode: 'standard', state: 'listening', address: '192.0.2.10', port: 5201, one_off: true,
+        updated: 200, expires: 260, remaining: 60, warning: 'Low voltage now'};
+    api.interface.speed_mbps = 1000;
+    show('interface');
+    nodes['flow-guide'].open = true;
+    await refresh();
+    assert.equal(nodes['flow-guide'].open, true);
+    assert.equal(nodes['flow-role'].textContent, 'Flow · Standard iPerf3');
+    assert.equal(nodes['flow-state'].textContent, 'Listening');
+    assert.equal(nodes['flow-target'].textContent, '192.0.2.10:5201');
+    assert.equal(nodes['flow-warning'].textContent, 'Low voltage now');
+    assert.equal(nodes['flow-stop'].hidden, false);
+    assert.match(nodes['flow-lease'].textContent, /1 Gbps.*One-off.*60s.*00:04:20/);
+    assert.match(nodes['flow-updated'].textContent, /00:03:20 UTC/);
+    assert.equal(nodes['flow-upload'].textContent, 'iperf3 -c 192.0.2.10 -p 5201 -b 10M -t 5');
+    assert.equal(nodes['flow-download'].textContent, nodes['flow-upload'].textContent + ' -R');
+    api.health.now += 9;
+    await refresh();
+    assert.equal(nodes['flow-state'].textContent, 'Status stale');
+    assert.equal(nodes['flow-target'].textContent, '');
+    assert.equal(nodes['flow-upload'].textContent, '');
+    assert.equal(nodes['flow-stop'].hidden, false);
+    api.flow.updated = api.health.now;
+    api.flow.address = '192.0.2.10 && whoami';
+    await refresh();
+    assert.equal(nodes['flow-download'].textContent, '');
+    Object.assign(api.flow, {state: 'active', mode: 'managed', address: '192.0.2.10'});
+    await refresh();
+    assert.equal(nodes['flow-role'].textContent, 'Flow · Managed Flow');
+    assert.equal(nodes['flow-state'].textContent, 'Test active');
+    assert.equal(nodes['flow-standard'].hidden, true);
+    assert.equal(nodes['flow-upload'].textContent, '');
+    api.health = null;
+    await refresh();
+    assert.equal(nodes.flow.hidden, true);
+    assert.deepEqual(posts, []);
+});
+
 test('passive lease options differ from active DHCP query states', async () => {
     const {api, refresh, show, nodes} = await dashboard();
     assert.match(show('dhcp'), /No Ethernet lease options/);

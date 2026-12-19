@@ -1,0 +1,9 @@
+# Managed Flow integration boundary
+
+No published Flow host schema, CLI, result examples, tests or trusted installed host were available in this checkout or local executable search. Treat the v0.1 design as planned. Only standard iPerf3 is selectable. A validated host file alone reports incompatible. No flags, pairing, API or network operations are inferred. The existing local backend selector rejects managed operation and never falls back to an open server.
+
+To enable it, obtain a supported Linux arm64 build with documented version and capability probes, a protected foreground or local control interface, controller identity and single-session approval semantics, permitted destination and port controls, group reservation and verified ownership, per-client readiness, disconnect, expiry and cancellation events. Verify those on the Pi, including loss of the controller and partial group startup. Keep approval secrets out of shared views, logs and reports.
+
+Obtain a versioned result schema and fixtures for original test, session and participant IDs, origin, completion and interruption, client direction, sender or receiver, actual intervals and units, clock source and uncertainty, and optional Beacon experiment ID and run code. Keep native Flow, embedded and raw iPerf3, lab CSV and simulated evidence distinct. PiNT currently collects no traffic results. The operator records the client result against the intended Beacon run manually. No wire metadata, implicit associations, exports or asynchronous totals.
+
+The provisional group in tests/test_flow_managed.py simulates only local checks and reservations. Its two and four station cases, controller identity, cancellation and directional capacity estimates are fictional. It cannot demonstrate pairing, timing, throughput or a live managed session. Beacon owns the survey and analysis. Flow owns scheduling, clock evidence, result collection and aligned aggregation.

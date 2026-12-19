@@ -202,6 +202,14 @@ class UpdateTests(unittest.TestCase):
         self.health.assert_called_with("0.6")
         self.remote.assert_not_called()
 
+    def test_rollback_stops_endpoint_before_switch(self):
+        self.release("0.5")
+        (self.root / "tools/config/pint-endpoint.service").touch()
+        self.commands.side_effect = None
+        update.execute("rollback", install, releases)
+        self.assertEqual([call.args for call in self.commands.call_args_list], [
+            ("systemctl", "stop", "pint-endpoint.service"), ("systemctl", "restart", "pint.service")])
+
     def test_check_is_read_only_and_install_refuses_downgrade(self):
         for target in ("0.5", "0.6", "0.6.0"):
             with patch.object(releases, "latest", return_value=(target, SHA)):

@@ -150,6 +150,11 @@ h2 { margin-bottom: 11px; }
 .readings > div { flex: 1; }
 .readings strong { display: block; font-family: var(--mono); font-size: 1.05em; }
 .traffic .readings strong { font-size: 1.3em; }
+#flow:not(.summary) { grid-row: 2; }
+#flow-state { text-align: right; }
+#flow-lease:not(:empty) { margin-block: 7px; }
+#flow-warning:not(:empty) { margin-bottom: 5px; }
+#flow-stop code { white-space: nowrap; }
 .graph { width: 100%; height: 96px; margin-top: 15px; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to top, transparent 0,transparent calc(33.33% - 1px),var(--border) calc(33.33% - 1px),var(--border) 33.33%); }
 .graph path { stroke-width: 2; vector-effect: non-scaling-stroke; }
 .hint { margin-top: 12px; font-size: .93em; color: var(--dim); }

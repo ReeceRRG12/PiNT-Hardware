@@ -142,6 +142,59 @@ function rate(bps) {
     return bps + ' bps';
 }
 
+const flowStates = {
+    off: 'Off', 'no-link': 'No wired link', waiting: 'Waiting for address', missing: 'Engine missing',
+    incompatible: 'Incompatible version', ready: 'Ready to start', starting: 'Starting',
+    listening: 'Listening', active: 'Test active', stopping: 'Stopping', expired: 'Expired',
+    interrupted: 'Interrupted', failed: 'Failed'
+};
+
+// Keep the guide mounted so polling leaves it open and commands can be selected.
+function flowStatus(flow, health, iface) {
+    const panel = byId('flow');
+    panel.hidden = !flow;
+    if (!flow) return;
+    const running = ['listening', 'active'].includes(flow.state);
+    const pendingStop = running || ['starting', 'stopping'].includes(flow.state);
+    const standard = flow.mode === 'standard';
+    const utc = seconds => new Date(seconds * 1000).toLocaleTimeString('en-GB', {timeZone: 'UTC'});
+    const stale = running && (health.link !== 'up' || !Number.isFinite(flow.updated) ||
+        Math.abs(health.now - flow.updated) > 8 || !(flow.remaining > 0));
+    const live = running && !stale;
+    const label = byId('flow-state');
+    panel.className = pendingStop ? 'wide summary' : 'wide';
+    const role = standard ? 'Standard iPerf3' : flow.mode === 'managed' ? 'Managed Flow' : 'Wired server';
+    byId('flow-role').textContent = 'Flow · ' + role;
+    label.className = live ? 'green' : ['off', 'ready'].includes(flow.state) ? 'dim' : 'amber';
+    const state = stale ? 'Status stale' : flowStates[flow.state] ?? 'Unknown';
+    if (label.textContent !== state) label.textContent = state;
+    byId('flow-updated').textContent = Number.isFinite(flow.updated)
+        ? 'Updated ' + utc(flow.updated) + ' UTC' : 'Update time unknown';
+    byId('flow-stop').hidden = !pendingStop;
+    byId('flow-warning').textContent = flow.warning || '';
+
+    // Only put a literal dotted quad and a bounded numeric port in copyable commands.
+    const address = typeof flow.address === 'string' && flow.address.split('.').length === 4 &&
+        flow.address.split('.').every(s => /^(0|[1-9]\d{0,2})$/.test(s) && Number(s) <= 255);
+    const target = live && address && Number.isInteger(flow.port) && flow.port >= 5201 && flow.port <= 5204;
+    byId('flow-target').textContent = target ? flow.address + ':' + flow.port : '';
+    const lease = byId('flow-lease');
+    lease.replaceChildren();
+    if (live) lease.append(reading('Link', speed(iface?.speed_mbps)),
+        reading(flow.one_off ? 'One-off · left' : 'Time left', flow.remaining + 's'),
+        reading('Expiry UTC', Number.isFinite(flow.expires) ? utc(flow.expires) : null));
+
+    byId('flow-standard').hidden = !standard;
+    byId('flow-start').textContent = standard && flow.state === 'ready' && address
+        ? 'Over authorised SSH, run sudo pint-flow start --address ' + flow.address + ' and confirm the details.' : '';
+    const command = standard && target ? 'iperf3 -c ' + flow.address + ' -p ' + flow.port + ' -b 10M -t 5' : '';
+    byId('flow-clients').hidden = !command;
+    if (byId('flow-upload').textContent !== command) {
+        byId('flow-upload').textContent = command;
+        byId('flow-download').textContent = command ? command + ' -R' : '';
+    }
+}
+
 function linkHealth(panel, d, health) {
     const {session} = snapshot;
     traffic(panel, d, session);
@@ -248,6 +301,7 @@ function draw() {
     // Leave the Link controls mounted while fresh readings arrive.
     const panel = byId(selected === 'interface' ? 'interface-readings' : selected);
     const health = snapshot?.health;
+    if (selected === 'interface') flowStatus(snapshot?.flow, health, snapshot?.interface);
     const data = snapshot?.[selected];
     const content = document.createDocumentFragment();
     if (!health) {

@@ -85,7 +85,7 @@ class InstallerTests(unittest.TestCase):
         setup.activate(first, initial)
         self.assertEqual(setup.PROFILE.stat().st_mode & 0o777, 0o600)
         self.assertEqual(setup.CHECK.stat().st_mode & 0o777, 0o755)
-        for tool in ("pint-hotspot", "pint-update", "pint-display"):
+        for tool in ("pint-hotspot", "pint-update", "pint-display", "pint-flow"):
             self.assertEqual((setup.ADMIN / tool).stat().st_mode & 0o777, 0o755)
         for asset in ("installer/install.py", "installer/admin.html", "installer/admin-display.html",
                       "installer/admin-display.js", "installer/display.py", "kiosk/install.sh", "kiosk/start-browser",
@@ -104,6 +104,8 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(set(third.parent.iterdir()), {second, third})
         self.assertNotIn(secret, str(self.run.call_args_list))
         self.run.assert_any_call("systemctl", "enable", *setup.UNITS)
+        self.run.assert_any_call("systemctl", "stop", "pint-endpoint.service")
+        self.assertNotIn("pint-endpoint.service", setup.UNITS)
         self.assertEqual(self.ready.call_count, 3)
         self.assertEqual(self.hotspot.call_count, 3)
 
@@ -285,6 +287,14 @@ class InstallerTests(unittest.TestCase):
 
     def test_service_boundaries(self):
         config = setup.CONFIG
+        endpoint = (config / "pint-endpoint.service").read_text()
+        self.assertNotIn("[Install]", endpoint)
+        self.assertNotIn("CAP_NET_RAW", endpoint)
+        self.assertIn("CAP_KILL", next(line.split("=", 1)[1].split()
+                                      for line in endpoint.splitlines() if line.startswith("CapabilityBoundingSet=")))
+        for text in ("BindsTo=pint.service", "Restart=no", "KillMode=control-group",
+                     "RuntimeMaxSec=600", "NoNewPrivileges=yes", "ConditionPathExists=/run/pint-flow/request"):
+            self.assertIn(text, endpoint)
         web = (config / "pint-web.socket").read_text()
         self.assertIn("BindToDevice=wlan0", web)
         self.assertIn("ListenStream=192.168.50.1:5000", web)
@@ -360,7 +370,7 @@ fi
         self.assertIn("bash install.sh --kiosk --passive", launch)
         with tarfile.open(self.path / "archive.tgz") as archive:
             names = archive.getnames()
-        for name in ("installer/install.py", "installer/check.py", "installer/update.py", "installer/hotspot.py",
+        for name in ("installer/install.py", "installer/flow_service.py", "config/pint-endpoint.service", "installer/check.py", "installer/update.py", "installer/hotspot.py",
                      "installer/admin.html", "installer/admin-display.html", "installer/admin-display.js",
                      "installer/display.py", "pint/releases.py", "pint/VERSION", "install.sh", "config/pint.service",
                      "kiosk/install.sh", "app.py", "static/dashboard.js",

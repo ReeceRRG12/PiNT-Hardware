@@ -64,6 +64,14 @@ class CheckTests(unittest.TestCase):
         self.http.return_value.request.assert_called_once_with("GET", "/api/health")
         self.http.return_value.close.assert_called_once()
 
+    def test_optional_endpoint_only_prints_codes(self):
+        self.data["endpoint"] = {"state": "missing", "address": "192.0.2.1", "version": "private",
+                                 "ownership": "private", "isolation": "private"}
+        summary = self.report(0)
+        self.assertIn("Optional endpoint missing", summary)
+        self.assertNotIn("private", summary)
+        self.assertNotIn("192.0.2.1", summary)
+
     def test_display_only_when_enabled(self):
         self.services["pint-kiosk.service"] = ENABLED
         self.assertIn("[FAIL] Kiosk", self.report(1))

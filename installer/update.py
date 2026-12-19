@@ -136,6 +136,7 @@ def activate(installer, current, version, candidate, target, installing):
         installer.run("systemctl", "restart", "pint.service")
         installer.wait_for_monitor(expected)
 
+    installer.stop_endpoint()
     previous_hup = signal.signal(signal.SIGHUP, signal.SIG_IGN)
     try:
         restart(candidate, target)

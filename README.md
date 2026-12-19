@@ -1,6 +1,6 @@
 # Pi Network Tools | PiNT Hardware
 
-**v0.7.2 · Pi 4 Model B · headless or optional touchscreen**
+**v0.8 · Pi 4 Model B · headless or optional touchscreen**
 
 PiNT is a portable switch port tester. Plug Ethernet into a port and read the results on a phone connected to the PiNT hotspot, an optional 3.5-inch touchscreen or both at once. The dashboard works without internet access after installation. Checking GitHub for updates needs internet access.
 
@@ -16,7 +16,7 @@ Expand the prompt and copy the whole block into Codex or Claude as one message. 
 <summary><strong>Show the PiNT setup prompt</strong></summary>
 
 ```text
-Help me set up PiNT Hardware v0.7.2 on a Raspberry Pi 4 Model B using the
+Help me set up PiNT Hardware v0.8 on a Raspberry Pi 4 Model B using the
 GitHub installer below. Default to headless mode and passive discovery.
 Don't run network tests automatically. Run read-only checks yourself if
 you have SSH access. Otherwise give me one command at a time and wait
@@ -53,12 +53,12 @@ for each result. Ask only for missing details.
    reconnect over Ethernet after the reboot. Never overwrite conflicting
    display settings to force setup.
 
-pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.7.2/bootstrap.sh) && bash -c "$pint" bash --headless
+pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8/bootstrap.sh) && bash -c "$pint" bash --headless
 
 5. While wired, run these on the Pi as the SSH user, one at a time.
    cat /opt/pint/current/pint/VERSION
    pint-check
-   Expect 0.7.2 and passing checks. Investigate failures before continuing.
+   Expect 0.8 and passing checks. Investigate failures before continuing.
    Help me join PiNT on my phone, stay connected without internet and
    open http://192.168.50.1:5000 to check Overview and Settings. If the
    port has a gateway, check that Link shows it as the Ping target.
@@ -84,10 +84,10 @@ Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power
 1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), select Pi 4 and **Raspberry Pi OS Lite (64-bit)**. Both Trixie and Bookworm (Legacy) support headless and kiosk setup. For a [compatible MPI3501 touchscreen](docs/kiosk.md), fit the panel with the Pi powered off.
 2. Set hostname `pint`, your own username, SSH access (preferably a key) and the correct wireless country. Leave Wi-Fi network credentials blank. If your Imager doesn't set the country, the installer will ask.
 3. Connect Ethernet to an internet-connected setup network with DHCP, power on and allow the first boot to finish. Your computer must be able to reach the Pi. Use a setup network outside `192.168.50.0/24`. The Pi needs access to the OS repositories and PyPI during setup.
-4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.7.2 headless** from GitHub. A fresh installation defaults to passive discovery.
+4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.8 headless** from GitHub. A fresh installation defaults to passive discovery.
 
    ```sh
-   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.7.2/bootstrap.sh) && bash -c "$pint" bash --headless
+   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8/bootstrap.sh) && bash -c "$pint" bash --headless
    ```
 
    For the MPI3501, replace `--headless` with `--kiosk`. On a fresh card, reboot when prompted to load the display drivers, then reconnect over SSH. Check the [screen and touch controls](docs/kiosk.md#first-boot) on the Pi.
@@ -115,11 +115,11 @@ The [touchscreen layout](docs/kiosk.md) has large **Page up** and **Page down** 
 
 ## Local installation and updates
 
-**From v0.7.1**, run `sudo pint-update check` over wired SSH. If it reports v0.7.2, run `sudo pint-update install` and refresh the dashboard. This icon update needs no changes to your display setup.
+**Upgrading to v0.8?** Use the [full GitHub installer in step 4](#fresh-sd-card-to-dashboard) over wired SSH. This release adds a service account, a systemd unit and local management tools. The app-only updater cannot install these changes. Test the optional endpoint on a spare card before field use.
 
-**Upgrading to v0.7.2 from v0.5, v0.6 or v0.7?** Use the [full GitHub installer in step 4](#fresh-sd-card-to-dashboard) over wired SSH. Keep the existing card. The installer and display tools have changed, so `pint-update install` on v0.7 will ask for a full install. Choose `--kiosk` to set up the supported screen. The `--headless` flag skips display setup and preserves an existing kiosk. To switch it off, use [Display mode](#display-mode).
+Choose `--kiosk` to set up the supported screen. The `--headless` flag skips display setup and preserves an existing kiosk. To switch it off, use [Display mode](#display-mode).
 
-**Local alternative on Mac or Linux.** Download and extract the [v0.7.2 ZIP](https://github.com/ReeceRRG12/PiNT-Hardware/archive/refs/tags/v0.7.2.zip). Run `bash setup.command --headless` in that folder. Enter your Pi username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions and installs the files in that folder.
+**Local alternative on Mac or Linux.** Download and extract the [v0.8 ZIP](https://github.com/ReeceRRG12/PiNT-Hardware/archive/refs/tags/v0.8.zip). Run `bash setup.command --headless` in that folder. Enter your Pi username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions and installs the files in that folder.
 
 If the files are **already on the Pi**, run `bash install.sh` in their directory. Use a wired SSH session or a local console. The launcher and installer support the same mode flags. No Git client is required on the Pi.
 
@@ -136,7 +136,7 @@ The phone dashboard at `/` and the Pi's local `/kiosk` view share the same readi
 | Tab | What to look for |
 | --- | --- |
 | Overview | Current switch port and VLAN, Ethernet address, gateway, DNS, device details and listener health |
-| Link | [On-demand tests](#link-tools), link speed, duplex, recent receive and transmit rates, errors and drops. These do not certify cable wiring. |
+| Link | [On-demand tests](#link-tools), [optional wired endpoint](#optional-wired-endpoint), link speed, duplex, recent receive and transmit rates, errors and drops. These do not certify cable wiring. |
 | Switch | LLDP and CDP chassis, port, label, advertised VLAN and management address where available |
 | mDNS | Announced services and resolved IPv4 addresses. One device can have several services. |
 | DHCP | Current wired lease options in passive mode, or an offer in active mode |
@@ -145,9 +145,17 @@ The header shows the link and discovery mode. Tap the refresh icon to read the l
 
 **Passive is the initial default.** PiNT listens for announcements and reads the current lease. Raspberry Pi OS still sends ordinary traffic, including DHCP. On a network where you have permission, add `--active` at installation to send periodic mDNS queries and a DHCP DISCOVER using the Pi's own Ethernet MAC. PiNT waits for an offer and does not take out a second lease. Set `--passive` to switch back. Repeat installs preserve this choice when neither flag is supplied.
 
+### Optional wired endpoint
+
+[Field guide and requirements](docs/flow.md) · [Acceptance checklist](docs/bench.md#v08-wired-endpoint-acceptance)
+
+The read-only Flow card on Link shows the wired address, port and remaining time. On an authorised isolated network, an administrator can start standard iPerf3 over SSH for up to ten minutes. The server defaults to Off. Install iPerf3 separately using the [field guide](docs/flow.md#installation-and-recovery). Keep the laptop on the AP under test and the phone on the PiNT hotspot.
+
+Any client that can reach the listener through the wired interface can use it without pairing. Managed Flow remains unavailable. The endpoint passed isolated ARM64 tests on Bookworm and Trixie. Physical endpoint testing on a Pi is still pending.
+
 ### Link tools
 
-Choose a tool, check the target and press its action button. Opening the tab sends no probes. Tests use Ethernet and run on demand even in passive mode. Only use them on networks and targets you have permission to test. Anyone with access to the dashboard can start a test.
+Choose a tool, check the target and press its action button. Opening the tab sends no probes. Tests use Ethernet and run on demand even in passive mode. Only use them on networks and targets you have permission to test. Anyone with access to the dashboard can start the four Link tools below. The wired performance server requires separate administrator authorisation.
 
 | Tool | How to use it |
 | --- | --- |
@@ -192,7 +200,9 @@ Open the private link printed by SSH on that computer within five minutes. Keep 
 
 ## What's changed
 
-v0.7.2 brings the PiNT Hardware icon from the website to the phone dashboard and touchscreen. The same artwork is available for browser tabs and home screen shortcuts.
+v0.8 adds a temporary wired iPerf3 server with local administrator controls, phone and kiosk status, and automatic shutdown on expiry or cable loss. [Use the full installer to upgrade](#local-installation-and-updates).
+
+v0.7.2 brought the PiNT Hardware icon from the website to the phone dashboard and touchscreen. The same artwork is available for browser tabs and home screen shortcuts.
 
 v0.7.1 added display mode switching, a dedicated portrait kiosk layout and MPI3501 setup on Trixie Lite.
 

@@ -2,13 +2,14 @@
 
 import logging
 import os
+import secrets
 import threading
 import time
 
 from flask import Flask, jsonify, render_template, request
 from scapy.all import sniff
 
-from pint import VERSION, connectivity, dhcp, display, network, releases, support
+from pint import VERSION, connectivity, dhcp, display, flow, network, releases, support
 from pint.discovery import Discovery
 
 
@@ -31,6 +32,7 @@ class Monitor:
         self.active = active
         self.lock = threading.Lock()
         self.listeners = dict.fromkeys(FILTERS, "starting")
+        self.instance = secrets.token_hex(8)
         self.generation = 0
         self.link = "unknown"
         self.previous = None
@@ -161,13 +163,16 @@ class Monitor:
         return {
             "status": status, "version": VERSION, "link": self.link,
             "active": self.active, "listeners": dict(self.listeners),
-            "generation": self.generation, "now": time.time(),
+            "instance": self.instance, "generation": self.generation, "now": time.time(),
             "network_manager": self.config_status,
         }
 
     def health(self):
         with self.lock:
-            return self._health_locked(time.monotonic())
+            health = self._health_locked(time.monotonic())
+            snapshot = {"health": health, "ip": self.ip}
+        health["endpoint"] = support.endpoint_summary(flow.status(snapshot))
+        return health
 
     def snapshot(self):
         """Read every panel from the same cable session, then serialise outside the lock."""
@@ -322,7 +327,17 @@ def api_display():
 @app.get("/api/snapshot")
 def api_snapshot():
     snapshot = monitor.snapshot()
-    return jsonify(**snapshot, ping_gateway=connectivity.ping_gateway(snapshot))
+    endpoint = flow.status(snapshot)
+    snapshot["health"]["endpoint"] = support.endpoint_summary(endpoint)
+    return jsonify(**snapshot, flow=endpoint, ping_gateway=connectivity.ping_gateway(snapshot))
+
+
+@app.get("/api/flow-context")
+def flow_context():
+    # Same public readings, without the potentially large mDNS list. No authority.
+    snapshot = monitor.snapshot()
+    return jsonify(iface=network.IFACE, environment=flow.environment(snapshot),
+                   **{key: snapshot[key] for key in ("health", "ip", "interface", "neighbours")})
 
 
 @app.get("/api/neighbours")
