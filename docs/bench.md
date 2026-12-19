@@ -14,6 +14,8 @@ On 19 December 2026 the Pi 4 Model B running Trixie arm64 was upgraded from v0.7
 
 The local suite passed on Python 3.11 and 3.13, along with 21 dashboard tests and ShellCheck. The [setup prompt](../README.md#set-up-with-codex-or-claude) and manual command matched. Dry runs covered both modes, failed downloads and the local launcher's SSH transfer using stand-ins for external commands.
 
+After publication, both GitHub archives matched the 73 files in the tag. The Pi recognised v0.7.1 as current. The five tabs, three themes, saved preference and support report download passed after reboot. The original GitHub checks failed because the Ubuntu runner lacked the Pi-only `ExecStartPost` executable. The follow-up workflow on `main` substitutes that path during unit verification, just as it does for `ExecStart` and `ExecStartPre`. The installed service and release tag are unchanged.
+
 **Next hardware check**
 
 Keep the working card for recovery. Try the setup prompt with Codex and Claude on separately flashed spare cards. Include a fresh [kiosk installation](kiosk.md#first-boot) to test the built-in `fbtft` and `ads7846` overlays, physical touch alignment and startup after reboot. Confirm the agent stops on existing workloads or a changed SSH key. Keep passwords and terminal output private.

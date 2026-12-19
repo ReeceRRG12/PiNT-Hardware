@@ -48,6 +48,6 @@ jobs:
           # The Pi-specific executables are absent on this runner. Validate service relationships and directives.
           units=$(mktemp -d)
           for file in config/*.service config/*.socket kiosk/*.service; do
-            sed -E 's|^(ExecStart(Pre)?)=[^ ]+|\1=/usr/bin/true|' "$file" > "$units/${file##*/}"
+            sed -E 's#^(ExecStart(Pre|Post)?)=[^ ]+#\1=/usr/bin/true#' "$file" > "$units/${file##*/}"
           done
           systemd-analyze verify --man=no "$units"/*
