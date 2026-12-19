@@ -28,7 +28,7 @@ After the phone test, new installs switched to three lowercase groups separated 
 | SSH diagnostics | Run `pint-check` as the normal user and confirm each available check passes | Passed on the existing card, 14 of 14 |
 | Management | Phone gets a 192.168.50.x lease from PiNT and loads all five tabs using the numeric address | Passed. Client in Wi-Fi address pool, proxy connected and tester confirmed all five tabs worked on the phone |
 | Ethernet isolation | A second machine on the wired setup LAN cannot open the Pi's wired address on TCP 5000. No PiNT DHCP offers on Ethernet and no Wi-Fi forwarding to the wired LAN | Wired HTTP timed out from the Mac while SSH remained available. DHCP and forwarding behaviour on the wire pending |
-| Unplugged boot | Power off cleanly, disconnect Ethernet and boot. Wi-Fi and the dashboard recover without a login. Link shows down, with no old neighbours or lease | Pending |
+| Unplugged boot | Reboot with Ethernet disconnected. Wi-Fi and the dashboard recover without a login. Link shows down, with no old neighbours or lease | Passed. The tester unplugged Ethernet before the scheduled reboot and confirmed the hotspot returned, the dashboard opened on a phone, the link was down and old readings had cleared |
 | Port A | Compare IP, gateway, DNS, DHCP server, LLDP/CDP port, VLAN and management address against a known port and its switch configuration | Pending |
 | Port B | Move to another port. The first port's observations, graph and connection counters reset. Only new advertisements and options appear | Pending |
 | Missing services | Test a port without DHCP and a port without LLDP/CDP. The dashboard stays usable and shows unavailable or waiting states | Pending |

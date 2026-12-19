@@ -1,6 +1,6 @@
 # Pi Network Tools | PiNT Hardware
 
-**v0.5 · Pi 4 Model B · headless test build**
+**v0.5 · Pi 4 Model B · headless or optional touchscreen**
 
 PiNT is a portable switch port tester. Plug Ethernet into a port and read the results on a phone connected to the PiNT hotspot, or on an optional 3.5-inch touchscreen. The dashboard works without internet access after installation.
 
@@ -11,9 +11,15 @@ Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power
 1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), select Pi 4 and **Raspberry Pi OS (Legacy, 64-bit) Lite**, Debian **Bookworm**. The [OS downloads page](https://www.raspberrypi.com/software/operating-systems/) also lists the Legacy Lite image. Trixie Lite 64-bit is an alternative for a headless build only.
 2. Set hostname `pint`, your own username, SSH access (preferably a key) and the correct wireless country. Leave Wi-Fi network credentials blank. If your Imager doesn't set the country, the installer will ask.
 3. Connect Ethernet to an internet-connected setup network with DHCP, power on and allow the first boot to finish. Your computer must be able to reach the Pi. Use a setup network outside `192.168.50.0/24`. The Pi needs access to the OS repositories and PyPI during setup.
-4. To install **this v0.5 test build**, run `./setup.command --headless` in the extracted project folder on your Mac or Linux computer. Enter the username you created, or `username@wired-IP` if name resolution fails. Verify the SSH host key on first connection. The launcher uses two SSH sessions.
+4. SSH into the Pi over Ethernet with your Imager account, for example `ssh reece@pint.local`. Verify the host key on first connection. Run this single command in the Pi's terminal to download and install **v0.5 headless**.
 
-   For the optional MPI3501, use `./setup.command --kiosk` on Bookworm. See the [display guide](docs/kiosk.md). Only the kiosk needs a reboot, which you can schedule at the prompt.
+   ```sh
+   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.5/bootstrap.sh) && bash -c "$pint" bash --headless
+   ```
+
+   Alternatively, run `./setup.command --headless` in the extracted project folder on your Mac or Linux computer. Enter your username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions.
+
+   For the optional MPI3501 on Bookworm, replace `--headless` with `--kiosk`. See the [display guide](docs/kiosk.md). Only the kiosk needs a reboot, which you can schedule at the prompt.
 
    Keep the hotspot password shown in Terminal private. A new v0.5 installation generates three groups of five lowercase letters. Type one space between groups. Updates keep your existing password, even if it uses the older format.
 
