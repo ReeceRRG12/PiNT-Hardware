@@ -1,12 +1,18 @@
 # PiNT Hardware roadmap
 
+## v0.7.1
+
+The [touchscreen](kiosk.md) and phone can run together on the existing Trixie installation. They share measurements and keep independent tabs, scrolling and themes. The kiosk adds **Page up** and **Page down** to the dashboard and Settings. [Display mode](../README.md#display-mode) lets the administrator switch the screen on or off through a private SSH session while the phone stays connected.
+
+The [bench record](bench.md#v071-release-checks) covers both modes, physical touch, the phone and automatic startup after reboot. Next, test the [updated setup prompt](../README.md#set-up-with-codex-or-claude) with each agent on a freshly imaged spare card. Verify the fresh display drivers and calibration separately from the existing Trixie setup. Keep the working card intact.
+
 ## v0.7
 
-The [Codex and Claude setup prompt](../README.md#set-up-with-codex-or-claude) and manual SSH instructions use the same v0.7 GitHub installer. The prompt guides a first install on a freshly imaged spare card, checks for existing workloads and keeps passwords in a private terminal. The [screenshots](../README.md#screenshots) use simulated data.
+The Codex and Claude setup prompt and manual SSH instructions first shipped together in v0.7. The prompt guides a first install on a freshly imaged spare card, checks for existing workloads and keeps passwords in a private terminal. The [screenshots](../README.md#screenshots) use simulated data.
 
 [Link tools](../README.md#link-tools) now include manual Ping with the wired gateway filled in, IPv4 Traceroute and NSlookup alongside the v0.6 combined check. All require an explicit action. No new service, package or continuous probes are needed.
 
-The [v0.7 bench record](bench.md#v07-release-checks) covers the upgrade from v0.6, all four Link tests and phone confirmation. Next, try the prompt with each agent on a freshly flashed spare card. Keep the working v0.7 card for recovery.
+The [v0.7 bench record](bench.md#v07-release-checks) covers the upgrade from v0.6, all four Link tests and phone confirmation.
 
 ## v0.6
 

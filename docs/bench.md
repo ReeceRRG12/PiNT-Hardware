@@ -1,5 +1,23 @@
 # PiNT bench checklist
 
+## v0.7.1 release checks
+
+On 19 December 2026 the Pi 4 Model B running Trixie arm64 was upgraded from v0.7 over wired SSH. The full installer ran in passive mode with `--kiosk`. The Pi kept its working `tft35a` overlay, ILI9486 panel and ADS7846 calibration. The hotspot profile was unchanged and v0.7 remained available for offline rollback.
+
+| Check | Result |
+| --- | --- |
+| Installed build | The app and management files matched the tested candidate. All 162 Python tests passed on the Pi before installation and in the installed environment. |
+| Screen fit | Chromium initially opened at 500 × 480. The launcher now fits the PiNT window to 320 × 480. The tester confirmed the layout, touch and page controls on the physical panel. |
+| Phone and screen | Chrome exercised both views together with independent navigation and scrolling. The tester confirmed that the phone still worked while using the screen buttons. |
+| Display mode | The private Settings form switched to headless and back to kiosk. The dashboard, hotspot, wired DHCP and Docker kept running with the same process IDs. All 14 headless checks and 15 kiosk checks passed. |
+| Wired reboot | The boot ID changed. Both screen services started without retries, Chromium loaded `/kiosk` and the tester confirmed the dashboard fitted without a console login. All 15 checks passed. Ethernet and Docker were active. The boot and Xorg configuration files matched their pre-reboot checksums. |
+
+The local suite passed on Python 3.11 and 3.13, along with 21 dashboard tests and ShellCheck. The [setup prompt](../README.md#set-up-with-codex-or-claude) and manual command matched. Dry runs covered both modes, failed downloads and the local launcher's SSH transfer using stand-ins for external commands.
+
+**Next hardware check**
+
+Keep the working card for recovery. Try the setup prompt with Codex and Claude on separately flashed spare cards. Include a fresh [kiosk installation](kiosk.md#first-boot) to test the built-in `fbtft` and `ads7846` overlays, physical touch alignment and startup after reboot. Confirm the agent stops on existing workloads or a changed SSH key. Keep passwords and terminal output private.
+
 ## v0.7 release checks
 
 On 19 December 2026 the headless Pi 4 Model B on Trixie arm64 was upgraded from v0.6 over wired SSH using the v0.7 candidate files. It runs in passive mode. The installer retained v0.6 for offline rollback. The hotspot profile matched byte for byte, Docker and wired DHCP were active and all 14 local checks passed.
@@ -15,11 +33,9 @@ On 19 December 2026 the headless Pi 4 Model B on Trixie arm64 was upgraded from 
 
 All 140 Python tests passed on both 3.11 and 3.13, along with 15 dashboard tests and ShellCheck. Chrome exercised all four Link tools through the Flask API with simulated ping and DNS replies at 320×480, 390×844, 820×1024 and 1180×940. The [README screenshots](../README.md#screenshots) use the local preview.
 
-**Next checks on hardware**
+**Remaining Link checks**
 
-1. Try the [setup prompt](../README.md#set-up-with-codex-or-claude) with Codex and Claude separately, starting each trial with a freshly imaged spare card. Confirm an existing installation or a changed SSH key stops setup. Keep passwords and terminal output private.
-2. Confirm v0.7, `pint-check`, phone access, Settings and optional unplugged boot. Keep the existing v0.7 card for recovery.
-3. On an authorised bench network, try a missing name and ports without a gateway or DNS. Moving ports should clear old results.
+On an authorised bench network, try a missing name and ports without a gateway or DNS. Moving ports should clear old results.
 
 ## v0.6 release checks on 19 December 2026
 

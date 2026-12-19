@@ -1,8 +1,8 @@
 # Pi Network Tools | PiNT Hardware
 
-**v0.7 · Pi 4 Model B · headless or optional touchscreen**
+**v0.7.1 · Pi 4 Model B · headless or optional touchscreen**
 
-PiNT is a portable switch port tester. Plug Ethernet into a port and read the results on a phone connected to the PiNT hotspot, or on an optional 3.5-inch touchscreen. The dashboard works without internet access after installation. Checking GitHub for updates needs internet access.
+PiNT is a portable switch port tester. Plug Ethernet into a port and read the results on a phone connected to the PiNT hotspot, an optional 3.5-inch touchscreen or both at once. The dashboard works without internet access after installation. Checking GitHub for updates needs internet access.
 
 **[Set up with Codex or Claude](#set-up-with-codex-or-claude)** · [Install over SSH](#fresh-sd-card-to-dashboard) · [Screenshots](#screenshots) · [Update or roll back](#local-installation-and-updates)
 
@@ -16,7 +16,7 @@ Expand the prompt and copy the whole block into Codex or Claude as one message. 
 <summary><strong>Show the PiNT setup prompt</strong></summary>
 
 ```text
-Help me set up PiNT Hardware v0.7 on a Raspberry Pi 4 Model B using the
+Help me set up PiNT Hardware v0.7.1 on a Raspberry Pi 4 Model B using the
 GitHub installer below. Default to headless mode and passive discovery.
 Don't run network tests automatically. Run read-only checks yourself if
 you have SSH access. Otherwise give me one command at a time and wait
@@ -25,9 +25,10 @@ for each result. Ask only for missing details.
 1. Confirm I just flashed a spare card with Raspberry Pi OS Lite 64-bit
    (Bookworm or Trixie). If I need help, guide me through Raspberry Pi Imager
    with SSH enabled, my own username, hostname pint, the correct wireless
-   country and no Wi-Fi credentials. Never erase a card for me. If I ask
-   for the MPI3501 touchscreen on Trixie, pause and let me choose between
-   staying headless and preparing Bookworm Lite 64-bit for the display.
+   country and no Wi-Fi credentials. Never erase a card for me. If I want
+   a display, confirm it is a compatible MPI3501 with an ILI9486 portrait
+   panel and ADS7846 touch. Fit it with the Pi powered off. Both Bookworm
+   and Trixie Lite 64-bit support the kiosk option.
 
 2. Ask for my SSH username and hostname or wired IP. Use Ethernet with DHCP
    and internet. Help me verify the SSH host key. Stop on a mismatch.
@@ -46,19 +47,23 @@ for each result. Ask only for missing details.
    privately, including the spaces. Run the command below on the Pi over
    wired SSH in a separate interactive terminal I can see and you cannot
    record. If you can't do that, give me the command to run there myself.
-   Ask only for success or a redacted error. Only if I request the MPI3501
-   display on Bookworm, replace --headless with --kiosk. Ask before
-   rebooting to enable the screen, then reconnect over Ethernet.
+   Ask only for success or a redacted error. Only if I request the
+   compatible display, replace --headless with --kiosk. If the installer
+   says the display needs a reboot, ask for my agreement first, then
+   reconnect over Ethernet after the reboot. Never overwrite conflicting
+   display settings to force setup.
 
-pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.7/bootstrap.sh) && bash -c "$pint" bash --headless
+pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.7.1/bootstrap.sh) && bash -c "$pint" bash --headless
 
 5. While wired, run these on the Pi as the SSH user, one at a time.
    cat /opt/pint/current/pint/VERSION
    pint-check
-   Expect 0.7 and passing checks. Investigate failures before continuing.
+   Expect 0.7.1 and passing checks. Investigate failures before continuing.
    Help me join PiNT on my phone, stay connected without internet and
    open http://192.168.50.1:5000 to check Overview and Settings. If the
    port has a gateway, check that Link shows it as the Ping target.
+   For a kiosk, ask me to check the portrait layout, touch alignment
+   and Page up and Page down buttons on the actual screen.
 
 6. Offer an optional unplugged boot test. Wait for my agreement, explain
    that SSH will drop, then ask me to run sudo shutdown -r +1 on the Pi.
@@ -76,16 +81,16 @@ untested. Never claim a phone or hardware check passed without evidence.
 
 Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power supply and an Ethernet cable. Keep your working card for comparison. This installer targets a fresh Raspberry Pi OS Lite installation. It does not migrate v0.3, reformat a card or install an OS.
 
-1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), select Pi 4 and **Raspberry Pi OS (Legacy, 64-bit) Lite**, Debian **Bookworm**. The [OS downloads page](https://www.raspberrypi.com/software/operating-systems/) also lists the Legacy Lite image. Trixie Lite 64-bit is an alternative for a headless build only.
+1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), select Pi 4 and **Raspberry Pi OS Lite (64-bit)**. Both Trixie and Bookworm (Legacy) support headless and kiosk setup. For a [compatible MPI3501 touchscreen](docs/kiosk.md), fit the panel with the Pi powered off.
 2. Set hostname `pint`, your own username, SSH access (preferably a key) and the correct wireless country. Leave Wi-Fi network credentials blank. If your Imager doesn't set the country, the installer will ask.
 3. Connect Ethernet to an internet-connected setup network with DHCP, power on and allow the first boot to finish. Your computer must be able to reach the Pi. Use a setup network outside `192.168.50.0/24`. The Pi needs access to the OS repositories and PyPI during setup.
-4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.7 headless** from GitHub.
+4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.7.1 headless** from GitHub. A fresh installation defaults to passive discovery.
 
    ```sh
-   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.7/bootstrap.sh) && bash -c "$pint" bash --headless
+   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.7.1/bootstrap.sh) && bash -c "$pint" bash --headless
    ```
 
-   For the optional MPI3501 on Bookworm, replace `--headless` with `--kiosk`. See the [display guide](docs/kiosk.md). Only the kiosk needs a reboot, which you can schedule at the prompt.
+   For the MPI3501, replace `--headless` with `--kiosk`. On a fresh card, reboot when prompted to load the display drivers, then reconnect over SSH. Check the [screen and touch controls](docs/kiosk.md#first-boot) on the Pi.
 
    Keep the hotspot password shown in Terminal private. A fresh installation generates three groups of five lowercase letters. Type one space between groups. Updates keep your existing password, even if it uses the older format.
 
@@ -95,7 +100,7 @@ Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power
 
 ## Screenshots
 
-These screenshots show v0.7 with [simulated readings](CONTRIBUTING.md#develop-without-a-pi). In **Overview**, the cable is plugged into port `Gi1/0/24` on VLAN 21. The graph shows the last minute of traffic.
+These screenshots use [simulated readings](CONTRIBUTING.md#develop-without-a-pi). In **Overview**, the cable is plugged into port `Gi1/0/24` on VLAN 21. The graph shows the last minute of traffic.
 
 ![PiNT Overview showing a 1 Gbps link, switch port, traffic graph, Ethernet details and listener health](docs/screenshots/overview.png)
 
@@ -103,22 +108,28 @@ On a phone, **Link** fills in the wired gateway for Ping. Here all three pings r
 
 <p align="center">
   <a href="docs/screenshots/link-test.png"><img src="docs/screenshots/link-test.png" width="48%" alt="Link in dark mode showing the gateway at 192.0.2.1 with three replies and 1.2 ms mean latency"></a>
-  <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="48%" alt="Settings in light mode showing theme choices, update status, hotspot password controls and the support report"></a>
+  <a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="48%" alt="Settings in light mode showing theme choices, Kiosk + phone, software updates and hotspot password controls"></a>
 </p>
+
+The [touchscreen layout](docs/kiosk.md) has large **Page up** and **Page down** buttons. Each tap moves most of a page. The phone and screen share live readings and keep their own tab, scroll position and theme.
 
 ## Local installation and updates
 
-**Local alternative on Mac or Linux.** Download and extract the [v0.7 ZIP](https://github.com/ReeceRRG12/PiNT-Hardware/archive/refs/tags/v0.7.zip). Run `bash setup.command --headless` in that folder. Enter your Pi username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions and installs the files in that folder.
+**Upgrading to v0.7.1 from v0.5, v0.6 or v0.7?** Use the [full GitHub installer in step 4](#fresh-sd-card-to-dashboard) over wired SSH. Keep the existing card. The installer and display tools have changed, so `pint-update install` on v0.7 will ask for a full install. Choose `--kiosk` to set up the supported screen. The `--headless` flag skips display setup and preserves an existing kiosk. To switch it off, use [Display mode](#display-mode).
+
+**Local alternative on Mac or Linux.** Download and extract the [v0.7.1 ZIP](https://github.com/ReeceRRG12/PiNT-Hardware/archive/refs/tags/v0.7.1.zip). Run `bash setup.command --headless` in that folder. Enter your Pi username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions and installs the files in that folder.
 
 If the files are **already on the Pi**, run `bash install.sh` in their directory. Use a wired SSH session or a local console. The launcher and installer support the same mode flags. No Git client is required on the Pi.
 
-**Upgrading from v0.5?** Use the full [GitHub installer in step 4](#fresh-sd-card-to-dashboard) over wired SSH. On v0.6 or later, run `sudo pint-update check` to compare the running app with the newest stable GitHub tag. Run `sudo pint-update install` to install a newer compatible app. If the installer, dependencies or system configuration have changed, use the new release's full installer. Updates require internet access.
+For future updates, run `sudo pint-update check` to compare the running app with the newest stable GitHub tag. Run `sudo pint-update install` to install a newer compatible app. If the installer, dependencies or system configuration have changed, use the new release's full installer. Updates require internet access.
 
-The full installer builds a fresh virtual environment, keeps the previous working release, preserves the hotspot password and saves changed PiNT configuration under `/var/backups/pint/`. A failed service check triggers an attempt to restore the previous application and configuration. Package changes, accounts and radio settings are outside that rollback. The optional kiosk installs after the web setup succeeds. Selecting `--headless` skips display configuration and leaves an existing kiosk untouched. See [disable the kiosk](docs/kiosk.md#return-to-headless-operation) to remove it.
+The full installer builds a fresh virtual environment, keeps the previous working release, preserves the hotspot password and saves changed PiNT configuration under `/var/backups/pint/`. A failed service check triggers an attempt to restore the previous application and configuration. Package changes, accounts and radio settings are outside that rollback. The optional kiosk installs after the web setup succeeds.
 
 Run `sudo pint-update rollback` to swap back to the retained app and its Python environment without internet access. A first installation has no previous build. Both `pint-update install` and `pint-update rollback` check the running app after switching and attempt recovery on failure. They leave hotspot settings and display calibration in place. Reload open dashboard pages after switching versions.
 
 ## Using PiNT
+
+The phone dashboard at `/` and the Pi's local `/kiosk` view share the same readings. Only the kiosk fits the browser to the 320 × 480 portrait panel and adds large **Page up** and **Page down** buttons for readings and Settings.
 
 | Tab | What to look for |
 | --- | --- |
@@ -149,7 +160,21 @@ Allow five seconds between starting tests. Switching ports clears previous resul
 
 Open the cog in the dashboard header. Choose Dark, Light or High contrast for this browser, manually check GitHub for a newer version, or preview and download a support report. The report includes temperature, power warnings when available, free space and local health checks. It excludes addresses, passwords, hostnames, raw logs and packet contents. Review it before sharing.
 
-**Change hotspot password** opens the instructions for a private form. Use a computer on the wired network with the Pi and replace the example login and host with yours.
+### Display mode
+
+Open **Settings → Display mode → Change display mode**. On a computer on the wired network, replace `admin@pint.local` with your Pi login and host, then run
+
+```sh
+ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 admin@pint.local sudo pint-display
+```
+
+Open the one-use private link on that computer within five minutes. Choose **Headless (phone only)** or **Kiosk + phone**, then **Apply display mode**. Keep SSH open until the change finishes. Never share the link.
+
+Alternatively, run `sudo pint-display headless` or `sudo pint-display kiosk` on the Pi over wired SSH. Headless stops and disables both screen services, keeping the drivers, configuration and packages. The phone dashboard stays available in both modes. Reboot only if prompted to load display drivers. See the [display guide](docs/kiosk.md) for hardware and calibration.
+
+### Hotspot password
+
+**Change hotspot password** opens the instructions for a private form. Close any display session first. Use a computer on the wired network with the Pi and replace the example login and host with yours.
 
 ```sh
 ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 admin@pint.local sudo pint-hotspot
@@ -165,7 +190,9 @@ Open the private link printed by SSH on that computer within five minutes. Keep 
 
 ## What's changed
 
-v0.7 adds assisted setup, dashboard screenshots and separate Ping, Traceroute and NSlookup tools.
+v0.7.1 adds display mode switching, a dedicated portrait kiosk layout and MPI3501 setup on Trixie Lite.
+
+v0.7 added assisted setup, dashboard screenshots and separate Ping, Traceroute and NSlookup tools.
 
 v0.6 added the combined network test, Settings, support report, SSH update tools and private password form.
 
