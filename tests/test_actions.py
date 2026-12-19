@@ -130,6 +130,15 @@ class SupportTests(unittest.TestCase):
         self.read.side_effect = ["raspberrypi_hwmon", "1"]
         self.assertEqual(support._power(), "Low voltage now")
 
+    def test_pi4_unprivileged_voltage_alarm_without_gpu_access(self):
+        self.power.side_effect = PermissionError()
+        self.devices.return_value = [Path("hwmon0"), Path("hwmon1")]
+        for alarm, expected in (("0", "No low voltage now (history unavailable)"),
+                                ("1", "Low voltage now"), ("invalid", "Unavailable")):
+            self.read.side_effect = ["cpu_thermal", "rpi_volt", alarm]
+            self.assertEqual(support._power(), expected)
+            self.read.assert_called_with(Path("hwmon1/in0_lcrit_alarm"))
+
     def test_missing_tools_or_data_do_not_break_report(self):
         self.read.side_effect = self.disk.side_effect = self.power.side_effect = OSError("private")
         self.check.side_effect = subprocess.TimeoutExpired("private", 10)

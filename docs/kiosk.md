@@ -5,7 +5,7 @@
 ## First boot
 
 1. Fit the display with the Pi powered off. Use a spare card and Raspberry Pi OS **Lite (Legacy, 64-bit, Bookworm)**. Keep the existing card for recovery.
-2. Follow the [main setup guide](../README.md) and select the kiosk when prompted. To select it directly, run `./setup.command reece@pint.local --kiosk` from the project folder on your computer, using your own Pi login.
+2. Follow the [main setup guide](../README.md) and replace `--headless` with `--kiosk` in the GitHub command. Alternatively, run `./setup.command reece@pint.local --kiosk` from the project folder on your computer, using your own Pi login.
 3. Once the installer finishes, check the hotspot dashboard, then reboot the Pi. The screen services are enabled for the next boot. No console login is needed.
 4. Confirm the screen shows all five tabs in portrait, including with Ethernet unplugged. Tap each tab and scroll a long panel to check touch alignment. Power-cycle once to check automatic startup.
 

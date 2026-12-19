@@ -1,8 +1,22 @@
 # PiNT bench checklist
 
-## v0.6 development checks on 19 December 2026
+## v0.6 release checks on 19 December 2026
 
-Keep the published v0.5 installation as the working baseline. The goal is a usable on-demand wired test, a shareable support report, app update and rollback over SSH, browser themes and a private form for changing the Wi-Fi password. The regular HTTP dashboard has no privileged API. The [v0.7 installation prompt](roadmap.md) is a later idea.
+The headless Pi 4 Model B on Trixie arm64 is running v0.6 in passive mode. Its v0.5 app and Python environment are retained for offline rollback. The regular HTTP dashboard has no privileged API. The [v0.7 installation prompt](roadmap.md) is a later idea.
+
+| Live test | Result |
+| --- | --- |
+| Wired upgrade | Installed the v0.6 folder over v0.5. Wired access and Docker stayed available. The installer retained the Wi-Fi password. |
+| Settings | Chrome tested all five tabs, three themes, saved preferences after reload, the live GitHub check and report download. The exported file matched its preview. |
+| Power status | The unprivileged service initially missed the Pi 4's `rpi_volt` sensor. Added a read-only fallback and verified the live report without expanding permissions. The fallback provides current low-voltage status only. |
+| Private password form | Exercised the installed helper and its private HTTP endpoints twice on the Pi. A temporary password was loaded, the hotspot and DHCP came back and the original was restored. The restored profile matched the original byte for byte. |
+| Offline rollback | With external IP access denied to the update command, switched to the retained v0.5. Swapped forward to v0.6. Both versions served their matching assets and passed all 14 local checks. The Wi-Fi profile stayed identical. |
+| Phone | The tester rejoined with the saved password and confirmed Settings worked after the swaps, including changing the theme and previewing the report. |
+| Final build | All 114 Python tests passed using the installed v0.6 environment. Live app files, management commands and installed tool files matched the release candidate. |
+
+**Remaining checks.** Run the published one-command setup on a newly imaged spare card. Test an actual newer compatible GitHub update when one exists. The optional display, cable changes across known VLANs and the remaining isolation checks below still need separate verification.
+
+### Earlier isolated checks
 
 The Pi rebooted with Ethernet unplugged. After the phone test, Ethernet reconnected, Docker was active and all 14 v0.5 checks passed. The published [branch](https://github.com/ReeceRRG12/PiNT-Hardware/actions/runs/50440977712) and [tag](https://github.com/ReeceRRG12/PiNT-Hardware/actions/runs/50440977658) checks both passed. All 47 files downloaded from GitHub matched the v0.5 tag.
 
@@ -11,8 +25,6 @@ The Pi rebooted with Ethernet unplugged. After the phone test, Ethernet reconnec
 - The support report read the Pi's uptime, CPU temperature, power status and free space. After correcting a v0.5 label mismatch it recognised all 14 passing checks. Custom password samples survived NetworkManager offline parsing. No live password change was attempted.
 - In Chrome, the simulated dashboard passed five-tab, network result, theme persistence, update and report download checks at 320×480, 390×844 and 1180×940. The private form rejected mismatched inputs and sent one valid submission to a dummy handler.
 - The release checker identified the real v0.5 tag, checked the archive downloaded by commit and declined a downgrade. App activation, failed-start recovery and offline swaps used test directories and simulated service calls.
-
-**Next hardware test.** On a spare card with a working v0.5 baseline, install the v0.6 folder using `./setup.command --headless`. Verify the phone and support report under the service account. Test the SSH password form over wired Ethernet and reconnect a phone. With internet disconnected, swap back to v0.5, confirm `pint-check` and the new password, then swap forward. A clean-card setup, a live compatible GitHub update and the optional display still need separate verification.
 
 ## v0.5 headless baseline
 

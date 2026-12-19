@@ -47,7 +47,7 @@ def _power():
     except (OSError, subprocess.SubprocessError, ValueError):
         pass
     for hw in Path("/sys/class/hwmon").glob("hwmon*"):
-        if _read(hw / "name") == "raspberrypi_hwmon":
+        if _read(hw / "name") in ("raspberrypi_hwmon", "rpi_volt"):
             return {"1": "Low voltage now", "0": "No low voltage now (history unavailable)"}.get(
                 _read(hw / "in0_lcrit_alarm"), "Unavailable")
     return "Unavailable"
