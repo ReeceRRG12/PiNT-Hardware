@@ -54,4 +54,6 @@ sudo grep '^psk=' /etc/NetworkManager/system-connections/pint-hotspot.nmconnecti
 
 Check the link and each listener in `/api/health`. A working capture socket with no advertisements can be normal. Confirm the switch is sending the protocol. Check the wired NetworkManager profile and look for the current lease using `nmcli device show eth0`. In passive mode no additional DHCP probe is sent. Restart just the monitor with `sudo systemctl restart pint` to start a new session.
 
+If NetworkManager reports `eth0` as unmanaged, check `ip -4 address show dev eth0` and `ip -4 route show default dev eth0`. On an existing card using `dhcpcd`, v0.5 reads the live address and route directly. It displays lease details only when it can read the saved lease and the address matches. Leave the wired DHCP service running while using wired SSH. The fresh-card installer still stops if it finds a legacy PiNT installation.
+
 Before sharing diagnostics, remove passwords, credentials, network names, addresses and identifying details.

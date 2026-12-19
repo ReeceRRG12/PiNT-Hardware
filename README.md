@@ -52,7 +52,7 @@ The header shows the link and discovery mode. Tap the refresh icon to read the l
 ## Security and recovery
 
 - The dashboard uses HTTP with no separate login. Share the hotspot password only with people authorised to see the readings. The Waitress server listens on loopback and a systemd socket serves the dashboard on `wlan0`. The installer blocks forwarding to and from the hotspot and provides DHCP only on Wi-Fi. It leaves your SSH configuration in place.
-- PiNT runs as `pint-svc` with the raw packet capability. NetworkManager continues to own Ethernet. The installer reserves the Wi-Fi radio for a local management access point without internet sharing.
+- PiNT runs as `pint-svc` with the raw packet capability. Setup leaves wired networking in place and reserves the Wi-Fi radio for a local management access point without internet sharing. On a fresh installation NetworkManager normally manages Ethernet.
 - For connection problems, password recovery and logs see [troubleshooting](docs/troubleshooting.md). For local tests and simulated readings see [contributing](CONTRIBUTING.md).
 
 ## What's changed
