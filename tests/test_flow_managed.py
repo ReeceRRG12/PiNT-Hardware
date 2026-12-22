@@ -95,6 +95,18 @@ class ManagedTests(unittest.TestCase):
         for up, down in (([200]*4, []), ([], [250]*4)):
             self.assertIn("faster", context.capacity(1000, up, down))
 
+    def test_later_neighbours_and_expiry_are_not_a_cable_move(self):
+        lldp = {"protocol": "LLDP", "chassis_id": "02:00:00:00:00:02", "port_id": "Gi1/0/24", "vlan_id": 21}
+        cdp = {"protocol": "CDP", "chassis_id": "Fictional", "port_id": "GigabitEthernet1/0/24", "vlan_id": 21}
+        phone = {"protocol": "LLDP", "chassis_id": "Phone", "port_id": "1"}
+        with tempfile.TemporaryDirectory() as root, patch.object(local, "RUN", Path(root)):
+            session = context.Context({"neighbours": []})
+            for heard in ([lldp], [lldp, cdp], [lldp, cdp, phone], [lldp], [], [lldp]):
+                self.assertTrue(session.update({"neighbours": heard}), heard)
+            for heard in ([dict(lldp, port_id="Gi1/0/25")], [dict(lldp, vlan_id=30)],
+                          [dict(lldp, vlan_id=30), cdp], [phone]):
+                self.assertFalse(session.update({"neighbours": heard}), heard)
+
     def test_context_redaction_and_changed_port(self):
         with tempfile.TemporaryDirectory() as root, patch.object(local, "RUN", Path(root)):
             first = {"interface": {"speed_mbps": 1000, "rx_errors_total": 0},

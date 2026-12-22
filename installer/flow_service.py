@@ -11,6 +11,11 @@ if __name__ == "__main__":
     sys.path.insert(0, "/opt/pint/tools")
 from installer import flow_context, flow_engine, flow_guard, flow_local as local, flow_server
 
+START_SECONDS = 3
+# iPerf3 closes and reopens its listener after every test, so one missed check
+# is normal. Anything longer means the port is no longer ours.
+LISTENER_GAP_SECONDS = 1
+
 
 def notify():
     path = os.environ["NOTIFY_SOCKET"]
@@ -70,8 +75,8 @@ def serve(request, record, cancelled):
         # Independent of telemetry calls, child activity and wall-clock corrections.
         timer.start()
         local.write("owner", {"pid": server.pid})
-        initial = time.monotonic()
         ready = False
+        unverified_since = time.monotonic()
         while True:
             if time.monotonic() >= deadline:
                 return "expired", "Lease ended. Any unfinished test was interrupted."
@@ -85,10 +90,14 @@ def serve(request, record, cancelled):
                     return "off", "One-off server exited. Check the client result."
                 return "failed", "Engine exited unexpectedly. Check port 5201 and engine limits."
             if not server.ready():
-                if ready or time.monotonic() - initial >= 3:
+                now = time.monotonic()
+                if unverified_since is None:
+                    unverified_since = now
+                if now - unverified_since >= (LISTENER_GAP_SECONDS if ready else START_SECONDS):
                     return ("interrupted" if ready else "failed"), "Cannot verify listener ownership. Check port 5201."
                 cancelled.wait(0.05)
                 continue
+            unverified_since = None
             current, snapshot = local.observe(binding["address"])
             if current != binding or not context.update(snapshot) or not flow_guard.verified():
                 return "interrupted", "Attachment or wired isolation changed. Check Link."

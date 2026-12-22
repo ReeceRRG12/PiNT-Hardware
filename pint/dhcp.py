@@ -27,6 +27,8 @@ _OPTIONS = {
     121: ("Classless Static Routes", "classless_static_routes"),
     252: ("WPAD (Proxy)", "wpad"),
 }
+# NetworkManager and dhcpcd use different names for option 121.
+_ALIASES = {"rfc3442_classless_static_routes": "classless_static_routes"}
 _NOTABLE = {42, 43, 44, 66, 67, 119, 121, 252}
 
 
@@ -54,6 +56,7 @@ def _option(number, values):
 
 
 def lease_options(lease):
+    lease = {_ALIASES.get(key, key): value for key, value in lease.items()}
     return [
         _option(number, [lease[key]])
         for number, (_, key) in _OPTIONS.items() if key in lease

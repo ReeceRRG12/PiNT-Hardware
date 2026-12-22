@@ -595,6 +595,76 @@ test('network tests run only on request and clear results on a new connection', 
     assert.match(nodes['test-status'].textContent, /Connect Ethernet/);
 });
 
+test('one failed poll keeps a running test, but a different session after it does not', async () => {
+    const {api, nodes, actions, posts, refresh} = await dashboard();
+    nodes['tool-trace'].click();
+    nodes['trace-target'].value = '198.51.100.7';
+    let complete;
+    actions['/api/connectivity'] = () => new Promise(resolve => { complete = resolve; });
+    const health = api.health;
+    const miss = async () => {
+        api.health = null;
+        await refresh();
+        assert.equal(nodes['run-test'].disabled, true);
+        api.health = health;
+    };
+    let running = nodes['run-test'].click();
+    await miss();
+    await refresh();
+    assert.equal(posts[0].options.signal.aborted, false);
+    complete({mode: 'trace', target: '198.51.100.7', trace: {status: 'reached', hops: []}});
+    await running;
+    assert.match(nodes['test-results'].textContent, /Destination reached/);
+    assert.equal(nodes['trace-target'].value, '198.51.100.7');
+    assert.equal(nodes['run-test'].disabled, false);
+    await miss();
+    await refresh();
+    assert.equal(nodes['run-test'].disabled, false);
+    assert.match(nodes['test-results'].textContent, /Destination reached/);
+
+    // The Pi restarted while the phone could not reach it. Generations can match.
+    running = nodes['run-test'].click();
+    await miss();
+    health.instance = 'restarted';
+    await refresh();
+    assert.equal(posts[1].options.signal.aborted, true);
+    assert.equal(nodes['test-results'].textContent, '');
+    assert.equal(nodes['trace-target'].value, '');
+    complete({});
+    await running;
+});
+
+test('targets typed while unplugged survive until the next port, then clear when it goes', async () => {
+    const {api, nodes, refresh} = await dashboard();
+    const unplug = async () => {
+        Object.assign(api.health, {link: 'down', network_manager: 'no-link', generation: api.health.generation + 1});
+        api.ip.ip = 'Unknown';
+        api.ping_gateway = null;
+        await refresh();
+    };
+    const connect = async () => {
+        Object.assign(api.health, {link: 'up', network_manager: 'starting', generation: api.health.generation + 1});
+        await refresh();
+        api.health.network_manager = 'ok';
+        api.ip.ip = '198.51.100.20';
+        api.ping_gateway = '198.51.100.1';
+        await refresh();
+    };
+    await unplug();
+    assert.equal(nodes['ping-target'].value, '');
+    for (const id of ['ping-target', 'trace-target']) {
+        nodes[id].value = '203.0.113.7';
+        nodes[id].input();
+    }
+    await refresh();
+    await connect();
+    for (const id of ['ping-target', 'trace-target']) assert.equal(nodes[id].value, '203.0.113.7');
+    await unplug();
+    for (const id of ['ping-target', 'trace-target']) assert.equal(nodes[id].value, '');
+    await connect();
+    assert.equal(nodes['ping-target'].value, '198.51.100.1');
+});
+
 test('late results after a cable change cannot replace current results', async () => {
     const {nodes, actions, posts, refresh, api} = await dashboard();
     nodes['tool-combined'].click();

@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from installer import install as setup
+from installer import install as setup, update
 
 
 class InstallerTests(unittest.TestCase):
@@ -129,6 +129,24 @@ class InstallerTests(unittest.TestCase):
         for path, (content, _) in initial.items():
             self.assertEqual(path.read_text(), content)
         self.assertEqual(self.ready.call_count, 3)
+
+    def test_tools_dropped_by_a_release_are_removed_or_restored_on_failure(self):
+        files, _ = setup.render_config(False)
+        setup.activate(setup.stage_release(), files)
+        tools = setup.PREFIX / "tools"
+        dropped = tools / "installer/dropped.py"
+        setup.atomic_write(dropped, "old helper\n", 0o644)
+        (tools / "installer/__pycache__").mkdir()
+        self.ready.side_effect = [RuntimeError("capture failed"), None, None]
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, "capture failed"):
+                setup.activate(setup.stage_release(), files)
+            self.assertEqual(dropped.read_text(), "old helper\n")
+            release = setup.stage_release()
+            setup.activate(release, files)
+        self.assertFalse(dropped.exists())
+        self.assertEqual((setup.BACKUPS / release.name / "tools/installer/dropped.py").read_text(), "old helper\n")
+        self.assertEqual(update.compatibility_files(tools), update.compatibility_files(setup.SOURCE))
 
     def test_upgrade_rollback_checks_the_previous_version(self):
         old = setup.PREFIX / "releases/v0.4-original"

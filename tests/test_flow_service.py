@@ -95,6 +95,31 @@ class SupervisorTests(unittest.TestCase):
             self.assertEqual(self.execute(), "off")
         self.notify.assert_called_once()
 
+    def test_listener_reopening_between_tests_keeps_the_lease(self):
+        self.notify.side_effect = None
+        self.child.ready.side_effect = [True, False, False, True]
+        self.child.poll.side_effect = [None] * 4 + [1]
+        with patch.object(self.cancel, "wait"):
+            self.assertEqual(self.execute(), "failed")  # Only the later engine exit ends it.
+        self.assertEqual(self.child.ready.call_count, 4)
+        self.notify.assert_called_once()
+
+    def test_one_off_exit_after_its_listener_closes_is_normal(self):
+        self.request["one_off"] = True
+        self.notify.side_effect = None
+        self.child.ready.side_effect = [True, False]
+        self.child.poll.side_effect = [None, None, 0]
+        with patch.object(self.cancel, "wait"):
+            self.assertEqual(self.execute(), "off")
+
+    def test_a_listener_that_stays_lost_ends_the_lease(self):
+        self.notify.side_effect = None
+        self.child.ready.side_effect = lambda: self.child.ready.call_count == 1
+        with patch.object(self.cancel, "wait"), patch.object(service, "LISTENER_GAP_SECONDS", 0.05):
+            self.assertEqual(self.execute(), "interrupted")
+        self.assertIn("listener ownership", local.read("status.json")["warning"])
+        self.child.stop.assert_called_once()
+
     def test_changed_context_and_lost_address(self):
         for key, value in (("state", "waiting"), ("carrier", 5), ("generation", 9),
                            ("address", "192.0.2.15"), ("instance", "restarted")):

@@ -164,6 +164,12 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(rows[6], "192.0.2.8 192.0.2.9")
         self.assertEqual(rows[51], "1h")
 
+    def test_classless_routes_from_networkmanager_and_dhcpcd(self):
+        for key in ("rfc3442_classless_static_routes", "classless_static_routes"):
+            row, = dhcp.lease_options({key: "198.51.100.0/24 192.0.2.1"})
+            self.assertEqual((row["option"], row["value"], row["flag"]),
+                             (121, "198.51.100.0/24 192.0.2.1", "notable"))
+
     def test_unknown_is_not_static(self):
         config = LEASE.split("DHCP4")[0]
         for method, expected in [("manual", False), ("auto", True), (OSError(), None)]:

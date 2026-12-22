@@ -1,8 +1,16 @@
 # PiNT bench checklist
 
+## v0.8.1 release checks
+
+On 22 December 2026 the full Python suite ran 207 tests on macOS with Python 3.15, with 206 passes and one real-engine skip. All 25 dashboard tests, ShellCheck and diff checks passed. GitHub Actions covers the supported Python 3.11 and 3.13. The regression tests for all six fixes failed against the v0.8 code and passed with the changes.
+
+The built-in Chromium browser loaded the dashboard with simulated readings. A trace survived one missed refresh and showed its result. Unplugging cleared the previous target and result. A target typed while unplugged was still there after connecting, with the new gateway filled in for Ping. There were no console errors.
+
+**No Pi, touchscreen, Linux guest or real iPerf3 engine was used for this release.** Fixtures simulated the listener gap between iPerf3 tests and the arrival and expiry of neighbours. The isolated ARM64 results below are for v0.8. Complete the [physical checks](#physical-checks), which now include consecutive tests and a port that sends both LLDP and CDP.
+
 ## v0.8 wired endpoint acceptance
 
-The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
+The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8.1 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
 
 ### Local evidence
 
@@ -78,7 +86,7 @@ Use a spare card and an authorised isolated network. Record each run separately 
 | --- | --- | --- | --- | --- |
 | 1. Boot on independent power without Ethernet. Check local dashboard and no listener. Attach the cable and verify switch, port, advertised VLAN and link. Confirm no automatic start. | Pending | Pending | Pending | Pending |
 | 2. Authorise one listener. Check UID, capabilities, exact bind, socket owner and active nft rules. Wired lab client reaches 5201 and cannot reach private dashboard. Hotspot peer cannot test on either Pi address via TCP or UDP. Confirm no forwarding and hotspot-only DHCP. | Pending | Pending | Pending | Pending |
-| 3. Use a laptop on the AP under test for short forward and reverse tests and a conservative UDP test. Save in Beacon. Compare wired baseline, speed, CPU and power warnings. Low throughput alone cannot diagnose interference. | Pending | Pending | Pending | Pending |
+| 3. Use a laptop on the AP under test for short forward and reverse tests and a conservative UDP test, back to back in one lease. Where available, repeat on a port that sends both LLDP and CDP, starting soon after link up. The lease must continue throughout. Save in Beacon. Compare wired baseline, speed, CPU and power warnings. Low throughput alone cannot diagnose interference. | Pending | Pending | Pending | Pending |
 | 4. Check one-off mode, explicit Stop, expiry during load and no stale sockets or filter. Where supported, verify two independent stations on distinct assigned ports and compare a faster reference. | Pending | Pending | Pending | Pending |
 | 5. On independent power move the cable during a test. Verify cancellation, cleared context and no automatic return. Shut down cleanly before a PoE move. Boot with Flow off. Simulate sudden loss only in software. | Pending | Pending | Pending | Pending |
 | 6. Check phone, physical touch and paging, themes, headless setup without engines, management isolation, discovery, all Link tools, redaction, update and rollback during a lease. Check retained password, passive mode, wired settings, SSH and display drivers. | Pending | Pending | Pending | Pending |

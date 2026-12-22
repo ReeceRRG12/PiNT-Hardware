@@ -303,17 +303,26 @@ def stop_endpoint():
         run("systemctl", "stop", "pint-endpoint.service")
 
 
+def stale_tools(files):
+    """Tools left by an earlier release. The updater refuses while any remain."""
+    folders = (PREFIX / "tools" / name for name in ("config", "installer", "kiosk"))
+    return [path for folder in folders if folder.is_dir() for path in folder.iterdir()
+            if path not in files and (path.is_symlink() or not path.is_dir())]
+
+
 def activate(release, files):
     stop_endpoint()
     current = PREFIX / "current"
     old = current.resolve(strict=True) if current.is_symlink() else None
     backup = BACKUPS / release.name
     changes = {}
-    for path, (content, mode) in files.items():
+    # None marks a file to remove. Removals are backed up and rolled back too.
+    wanted = {**files, **dict.fromkeys(stale_tools(files))}
+    for path, new in wanted.items():
         if path.is_symlink():
             raise ValueError(f"Refusing to replace symlink {path}.")
         before = (path.read_text(), path.stat().st_mode & 0o777) if path.exists() else None
-        if before != (content, mode):
+        if before != new:
             changes[path] = before
             if before is not None:
                 backup.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -323,7 +332,10 @@ def activate(release, files):
         print(f"Previous configuration saved in {backup}")
     try:
         for path in changes:
-            atomic_write(path, *files[path])
+            if wanted[path] is None:
+                path.unlink()
+            else:
+                atomic_write(path, *wanted[path])
         point_to(release)
         start_services()
     except BaseException:

@@ -406,20 +406,37 @@ function clearTest(data) {
     testControls(data);
 }
 
+// The last readings received, kept while PiNT is unreachable.
+let lastReadings = null;
+
 function syncTest(next) {
-    const changed = unavailable(next) || unavailable(snapshot) ||
-        next.health.generation !== snapshot.health.generation ||
-        next.session.age_seconds < snapshot.session.age_seconds ||
-        next.ip.ip !== snapshot.ip.ip || next.ping_gateway !== snapshot.ping_gateway;
-    if (changed || next.ip.dns?.join() !== snapshot.ip.dns?.join()) {
-        testController?.abort();
-        testController = null;
-        if (changed) {
-            byId('ping-target').value = next?.ping_gateway || '';
-            byId('trace-target').value = '';
-        }
-        clearTest(next);
+    // A failed poll says nothing about the cable. Compare again when PiNT answers.
+    if (!next) {
+        testControls(null);
+        return;
     }
+    const last = lastReadings;
+    lastReadings = next;
+    const wasReady = Boolean(last) && !unavailable(last);
+    const ready = !unavailable(next);
+    const changed = !last || ready !== wasReady ||
+        next.health.instance !== last.health.instance ||
+        next.health.generation !== last.health.generation ||
+        next.session.age_seconds < last.session.age_seconds ||
+        next.ip.ip !== last.ip.ip || next.ping_gateway !== last.ping_gateway;
+    if (!changed && next.ip.dns?.join() === last.ip.dns?.join()) {
+        testControls(next);
+        return;
+    }
+    testController?.abort();
+    testController = null;
+    if (changed) {
+        const ping = byId('ping-target');
+        // Targets from the previous port must go. Any typed since then are for the next one.
+        if (wasReady) ping.value = byId('trace-target').value = '';
+        ping.value ||= next.ping_gateway || '';
+    }
+    clearTest(next);
 }
 
 for (const [mode, tool] of Object.entries(tools)) {

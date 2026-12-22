@@ -1,5 +1,9 @@
 # PiNT Hardware roadmap
 
+## v0.8.1
+
+A maintenance release from a full code review. It keeps the wired endpoint running through new neighbours and consecutive tests, preserves Link tests and typed targets on the dashboard, shows DHCP option 121 in passive mode and clears old tool files on a full install. The [release checks](bench.md#v081-release-checks) list what still needs a Pi.
+
 ## v0.8
 
 The [wired endpoint](flow.md) offers temporary standard iPerf3 over Ethernet. Start and stop it over authorised SSH and read its status on Link. The [bench checklist](bench.md#v08-wired-endpoint-acceptance) records the isolated Linux results and remaining Pi checks. Managed sessions require a [verified Flow host interface](flow-integration.md).

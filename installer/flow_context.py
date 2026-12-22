@@ -20,8 +20,9 @@ def capture(snapshot):
     except OSError:
         data["load_1m"] = None
     data["advertisements"] = sorted(
-        (str(n.get("chassis_id") or "")[:128], str(n.get("port_id") or "")[:128],
-         str(n.get("vlan_id") or "")[:8]) for n in snapshot.get("neighbours", [])
+        (str(n.get("protocol") or "")[:8], str(n.get("chassis_id") or "")[:128],
+         str(n.get("port_id") or "")[:128], str(n.get("vlan_id") or "")[:8])
+        for n in snapshot.get("neighbours", [])
     )[:8]
     return data
 
@@ -48,6 +49,20 @@ def capacity(speed, uploads, downloads):
     return None
 
 
+def same_attachment(known, current):
+    """Compare advertisements with the first ones heard during this lease.
+
+    Another protocol or device can join later, and records can expire. Neither
+    means the cable moved. A new VLAN on a known port does, as does losing every
+    known port while others are still heard. The caller checks carrier changes.
+    """
+    if not known or not current:
+        return True
+    vlans = {tuple(port): vlan for *port, vlan in known}
+    kept = {tuple(port): vlan for *port, vlan in current if tuple(port) in vlans}
+    return bool(kept) and all(vlans[port] == vlan for port, vlan in kept.items())
+
+
 class Context:
     def __init__(self, snapshot):
         self.start = self.last = capture(snapshot)
@@ -59,7 +74,7 @@ class Context:
         adverts = self.last["advertisements"]
         if not self.ports:
             self.ports = adverts
-        return adverts == self.ports
+        return same_attachment(self.ports, adverts)
 
     def finish(self):
         local.write("context", {"start": self.start, "finish": self.last,

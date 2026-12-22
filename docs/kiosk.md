@@ -1,6 +1,6 @@
 # MPI3501 kiosk on Pi 4
 
-PiNT v0.8 supports kiosk setup on Raspberry Pi OS Lite 64-bit, Bookworm or Trixie. It targets the 3.5-inch MPI3501 with a 320 × 480 ILI9486 portrait display and resistive touch recognised as `ADS7846 Touchscreen`. Check your board's controllers and [pinout](https://www.lcdwiki.com/3.5inch_RPi_Display#Interface). Other 3.5-inch boards can use different wiring.
+PiNT v0.8.1 supports kiosk setup on Raspberry Pi OS Lite 64-bit, Bookworm or Trixie. It targets the 3.5-inch MPI3501 with a 320 × 480 ILI9486 portrait display and resistive touch recognised as `ADS7846 Touchscreen`. Check your board's controllers and [pinout](https://www.lcdwiki.com/3.5inch_RPi_Display#Interface). Other 3.5-inch boards can use different wiring.
 
 The phone at `http://192.168.50.1:5000/` and local screen at `http://127.0.0.1:5000/kiosk` share readings. Only the kiosk fits Chromium to 320 × 480 and adds large **Page up** and **Page down** buttons for readings and Settings.
 
@@ -13,8 +13,8 @@ These screenshots use [simulated readings](../CONTRIBUTING.md#develop-without-a-
 
 ## First boot
 
-1. Fit the display with the Pi powered off. For a fresh installation, use a spare card. For an existing PiNT installation, follow the [v0.8 upgrade instructions](../README.md#local-installation-and-updates).
-2. Use the [full GitHub installer](../README.md#fresh-sd-card-to-dashboard) over wired SSH. Replace `--headless` with `--kiosk`. Alternatively, run `bash setup.command --kiosk` from the extracted v0.8 folder on your computer.
+1. Fit the display with the Pi powered off. For a fresh installation, use a spare card. For an existing PiNT installation, follow the [v0.8.1 upgrade instructions](../README.md#local-installation-and-updates).
+2. Use the [full GitHub installer](../README.md#fresh-sd-card-to-dashboard) over wired SSH. Replace `--headless` with `--kiosk`. Alternatively, run `bash setup.command --kiosk` from the extracted v0.8.1 folder on your computer.
 3. Save the hotspot password privately. A fresh card needs a reboot to load the drivers. Schedule it when prompted or run `sudo reboot` when ready. If the display starts immediately, skip the reboot.
 4. Connect again over Ethernet and run `pint-check`. Check the phone dashboard, then verify all five tabs fit the actual panel. Tap near each corner, page through a long reading and open Settings. A service check alone cannot confirm touch alignment or screen fit.
 
