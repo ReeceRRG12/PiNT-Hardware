@@ -1,9 +1,17 @@
 """Bounded, link-local LLDP, CDP and DNS-SD observations."""
 
 from ipaddress import IPv4Address, ip_address
+from itertools import count
 import time
+from typing import Any, NamedTuple
 
 from scapy.layers.dns import DNS
+from scapy.layers.inet import UDP
+
+
+# Replies to PiNT's own mDNS queries expire within ten seconds, but it only asks
+# once a minute. Keep them for two and a half intervals.
+_REPLY_HOLD = 150
 
 
 def _text(value):
@@ -19,6 +27,13 @@ def _identifier(value, mac_type, network_type):
     if subtype == network_type and data[0] in (1, 2) and len(data) in (5, 17):
         return str(ip_address(data[1:]))
     return _text(data)
+
+
+def _untagged(frame):
+    """Remove VLAN tags. Switches can tag CDP with VLAN 1 and LLDP with a priority."""
+    while frame[12:14] in (b"\x81\x00", b"\x88\xa8"):
+        frame = frame[:12] + frame[16:]
+    return frame
 
 
 def parse_lldp(frame):
@@ -54,8 +69,8 @@ def parse_lldp(frame):
             entry["system_description"] = _text(value).partition("\n")[0][:80]
         elif kind == 8 and length >= 6 and value[:2] == b"\x05\x01":
             entry["mgmt_ip"] = str(IPv4Address(value[2:6]))
-        elif kind == 127 and length == 6 and value[:4] == b"\x00\x80\xc2\x01":
-            entry["vlan_id"] = int.from_bytes(value[4:], "big")
+        elif kind == 127 and length == 6 and value[:4] == b"\x00\x80\xc2\x01" and any(value[4:]):
+            entry["vlan_id"] = int.from_bytes(value[4:], "big")  # Zero means unknown.
 
     if entry.get("chassis_id") and entry.get("port_id") and "ttl" in entry:
         return ("LLDP", chassis, port), entry
@@ -108,7 +123,7 @@ def parse_cdp(frame):
             entry["system_description"] = _text(value).partition("\n")[0][:80]
         elif kind == 6:
             entry["model"] = _text(value)
-        elif kind == 10 and len(value) == 2:
+        elif kind == 10 and len(value) == 2 and any(value):
             entry["vlan_id"] = int.from_bytes(value, "big")
 
     entry["chassis_id"] = entry.get("system_name") or entry.get("mgmt_ip")
@@ -116,34 +131,54 @@ def parse_cdp(frame):
         return ("CDP", entry["chassis_id"], entry.get("port_id")), entry
 
 
+class _Record(NamedTuple):
+    expires: float
+    seen: float
+    wall: float
+    value: Any
+    order: int
+
+
 class _Records:
-    """Keep at most one current value per key, with monotonic expiry."""
+    """Keep at most one current value per key, with monotonic expiry.
+
+    The dict runs from least to most recently heard, so a full table drops the
+    quietest record. Rows keep the order in which they were first heard.
+    """
 
     def __init__(self, limit):
         self.limit = limit
         self.records = {}
+        self.arrivals = count()
 
-    def put(self, key, value, ttl):
-        self.records.pop(key, None)
+    def put(self, key, value, ttl, hold=0):
+        """Store a value for its TTL. A hold sets a minimum and never cuts an existing life short."""
+        now = time.monotonic()
+        known = self.records.pop(key, None)
         if ttl <= 0:
             return
+        if known and known.expires <= now:
+            known = None
         if len(self.records) >= self.limit:
             del self.records[next(iter(self.records))]
-        now = time.monotonic()
-        self.records[key] = (now + ttl, now, time.time(), value)
+        expires = now + max(ttl, hold)
+        if hold and known:
+            expires = max(expires, known.expires)
+        order = known.order if known else next(self.arrivals)
+        self.records[key] = _Record(expires, now, time.time(), value, order)
 
     def expire(self, now):
-        for key in [k for k, entry in self.records.items() if entry[0] <= now]:
+        for key in [k for k, record in self.records.items() if record.expires <= now]:
             del self.records[key]
 
     def get(self, key):
         record = self.records.get(key)
-        return record[3] if record else None
+        return record.value if record else None
 
     def rows(self, now):
         return [
-            dict(value, last_seen=wall, age_seconds=int(now - seen))
-            for _, seen, wall, value in self.records.values()
+            dict(record.value, last_seen=record.wall, age_seconds=int(now - record.seen))
+            for record in sorted(self.records.values(), key=lambda record: record.order)
         ]
 
 
@@ -174,7 +209,7 @@ class Discovery:
             self._mdns(packet)
             return
         parse = parse_lldp if kind == "lldp" else parse_cdp
-        advertisement = parse(bytes(packet))
+        advertisement = parse(_untagged(bytes(packet)))
         if advertisement:
             key, entry = advertisement
             self.neighbours.put(key, entry, entry["ttl"])
@@ -183,6 +218,9 @@ class Discovery:
         dns = packet.getlayer(DNS)
         if dns is None or not dns.qr:
             return
+        # Announcements go to port 5353. Anything else answers PiNT's own query.
+        udp = packet.getlayer(UDP)
+        hold = _REPLY_HOLD if udp is not None and udp.dport != 5353 else 0
         # Scapy 2.7 exposes lists here, including multiple additional records.
         for section in (dns.an, dns.ar, dns.ns):
             for rr in section:
@@ -190,17 +228,19 @@ class Discovery:
                     continue
                 name = _local(rr.rrname).lower()
                 if rr.type == 1:
-                    self.addresses.put(name, str(IPv4Address(rr.rdata)), rr.ttl)
+                    self.addresses.put(name, str(IPv4Address(rr.rdata)), rr.ttl, hold)
                 elif rr.type == 33:
-                    self.targets.put(name, _local(rr.target).lower(), rr.ttl)
+                    self.targets.put(name, _local(rr.target).lower(), rr.ttl, hold)
                 elif name not in _HIDDEN and name.endswith(("._tcp", "._udp")):
                     instance = _local(rr.rdata)
                     if instance.lower().endswith("." + name):
-                        friendly = instance[:-(len(name) + 1)].split("@", 1)[-1]
+                        friendly = instance[:-(len(name) + 1)]
+                        if name == "_raop._tcp":  # Named MAC@speaker
+                            friendly = friendly.split("@", 1)[-1]
                         self.services.put(instance.lower(), {
                             "friendly": friendly, "instance": instance,
                             "type": name, "simple": name in _SIMPLE,
-                        }, rr.ttl)
+                        }, rr.ttl, hold)
 
     def list_neighbours(self):
         now = time.monotonic()

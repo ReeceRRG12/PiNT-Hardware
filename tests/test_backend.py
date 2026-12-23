@@ -6,12 +6,12 @@ import time
 import unittest
 from unittest.mock import patch
 
-from scapy.all import BOOTP, DHCP, DNS, DNSRR, DNSRRSRV, Dot3, LLC, SNAP
+from scapy.all import BOOTP, DHCP, DNS, DNSRR, DNSRRSRV, Dot3, Ether, IP, LLC, SNAP, UDP
 from scapy.contrib.cdp import CDPAddrRecordIPv4, CDPMsgAddr, CDPMsgDeviceID, CDPv2_HDR
 
 import app
 from pint import VERSION, dhcp, network
-from pint.discovery import Discovery
+from pint.discovery import Discovery, _Records
 
 
 MAC = "02:00:00:00:00:01"
@@ -57,6 +57,14 @@ def advertisement(chassis=b"\x07SwitchA", port=b"Gi1/0/1", vlan=None, ttl=120):
     if vlan is not None:
         frame += tlv(127, b"\x00\x80\xc2\x01" + uint16(vlan))
     return frame + tlv(0, b"")
+
+
+def cdp(name=b"SwitchC", port=b"Gi1/0/9", vlan=99):
+    body = b"\x02\xb4\x00\x00"
+    for kind, value in ((1, name), (3, port), (10, uint16(vlan))):
+        body += uint16(kind) + uint16(len(value) + 4) + value
+    body = b"\xaa\xaa\x03\x00\x00\x0c\x20\x00" + body
+    return b"\x01\x00\x0c\xcc\xcc\xcc" + bytes(6) + uint16(len(body)) + body
 
 
 def dns(*answers, extra=()):
@@ -120,6 +128,53 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(self.discovery.list_neighbours(), [])
         self.assertEqual(self.discovery.list_services(), [])
 
+    def test_vlan_tags_do_not_hide_a_switch(self):
+        # Scapy puts back the tag that Linux removed. CDP from a trunk whose native
+        # VLAN is not 1 arrives tagged with VLAN 1. LLDP can carry a priority tag.
+        for kind, frame, name in (("cdp", cdp(), "SwitchC"), ("lldp", advertisement(vlan=21), "SwitchA")):
+            untagged = Discovery()
+            untagged.ingest(kind, Ether(frame))
+            expected, = untagged.list_neighbours()
+            self.assertEqual(expected["chassis_id"], name)
+            for tag in (b"\x81\x00\x00\x01", b"\x81\x00\xe0\x00", b"\x88\xa8\x00\x05\x81\x00\x00\x01"):
+                with self.subTest(kind=kind, tag=tag.hex()):
+                    tagged = Discovery()
+                    tagged.ingest(kind, Ether(frame[:12] + tag + frame[12:]))
+                    row, = tagged.list_neighbours()
+                    self.assertEqual(row, dict(expected, last_seen=row["last_seen"]))
+
+    def test_vlan_zero_is_unknown(self):
+        self.discovery.ingest("lldp", advertisement(vlan=0))
+        self.discovery.ingest("cdp", cdp(vlan=0))
+        rows = self.discovery.list_neighbours()
+        self.assertEqual([row["protocol"] for row in rows], ["LLDP", "CDP"])
+        self.assertTrue(all("vlan_id" not in row for row in rows))
+
+    def test_refreshed_neighbours_keep_their_place(self):
+        def names():
+            return [row["chassis_id"] for row in self.discovery.list_neighbours()]
+
+        with patch("time.monotonic", return_value=100) as clock:
+            switch, phone = advertisement(b"\x07Switch"), advertisement(b"\x07Phone")
+            for frame in (switch, phone, switch, phone, phone, switch):
+                self.discovery.ingest("lldp", frame)
+                self.assertEqual(names()[0], "Switch")
+            self.discovery.ingest("lldp", advertisement(b"\x07Switch", ttl=0))
+            self.discovery.ingest("lldp", switch)
+            self.assertEqual(names(), ["Phone", "Switch"])
+            # An expired neighbour starts again, even if nobody opened the dashboard meanwhile.
+            clock.return_value = 200
+            self.discovery.ingest("lldp", switch)
+            clock.return_value = 230
+            self.discovery.ingest("lldp", phone)
+            self.assertEqual(names(), ["Switch", "Phone"])
+
+    def test_full_table_drops_the_least_recently_heard(self):
+        records = _Records(2)
+        for key in ("first", "second", "first", "third"):
+            records.put(key, {"key": key}, 60)
+        self.assertEqual([row["key"] for row in records.rows(time.monotonic())], ["first", "third"])
+
     def test_mdns_multiple_additional_records_and_late_address(self):
         for packets in (
             [dns(self.ptr, extra=[self.srv, self.address])],
@@ -137,6 +192,40 @@ class DiscoveryTests(unittest.TestCase):
         self.ptr.ttl = 0
         self.discovery.ingest("mdns", dns(self.ptr))
         self.assertEqual(self.discovery.list_services(), [])
+
+    def test_replies_to_our_query_last_until_the_next_ones(self):
+        def receive(port, ttl):
+            for record in (self.ptr, self.srv, self.address):
+                record.ttl = ttl
+            packet = (Ether(src=MAC, dst=MAC) / IP(src="192.0.2.22", dst="192.0.2.4") /
+                      UDP(sport=5353, dport=port) / dns(self.ptr, extra=[self.srv, self.address]))
+            self.discovery.ingest("mdns", Ether(bytes(packet)))
+
+        def addresses():
+            return [row["ip"] for row in self.discovery.list_services()]
+
+        with patch("time.monotonic", return_value=100) as clock:
+            receive(5353, 10)  # Announcements keep their own TTL.
+            clock.return_value = 111
+            self.assertEqual(addresses(), [])
+            receive(40000, 10)
+            clock.return_value = 111 + 121  # Two minutes on, with one round of replies lost
+            self.assertEqual(addresses(), ["192.0.2.22"])
+            clock.return_value = 111 + 151
+            self.assertEqual(addresses(), [])
+            receive(5353, 4500)
+            receive(40000, 10)  # Never shortens an announcement
+            clock.return_value += 4000
+            self.assertEqual(addresses(), ["192.0.2.22"])
+            receive(40000, 0)
+            self.assertEqual(addresses(), [])
+
+    def test_only_speaker_names_drop_an_address_prefix(self):
+        for kind, name, friendly in (("_raop._tcp", "0200000000AB@Kitchen", "Kitchen"),
+                                     ("_http._tcp", "Printer @ Reception", "Printer @ Reception")):
+            instance = f"{name}.{kind}.local."
+            self.discovery.ingest("mdns", dns(DNSRR(rrname=kind + ".local.", type="PTR", ttl=120, rdata=instance)))
+            self.assertIn(friendly, [row["friendly"] for row in self.discovery.list_services()])
 
     def test_independent_monotonic_expiry(self):
         with patch("time.monotonic", return_value=100) as clock:
@@ -395,6 +484,29 @@ class MonitorTests(unittest.TestCase):
             self.monitor.update_link(link(counter=3))
             self.monitor.active_queries()
             self.assertEqual(self.monitor.dhcp["status"], "offer")
+
+    def test_unanswered_dhcp_probes_retry_soon_then_back_off(self):
+        clock = self.enterContext(patch("time.monotonic", return_value=1000))
+        self.monitor.active = True
+        sent = []
+
+        def probe(iface, current):
+            sent.append(clock.return_value - start)
+            clock.return_value += 10
+            if len(sent) == 2:
+                raise OSError("Network is down")
+            return [] if len(sent) == 4 else None
+
+        with patch("pint.dhcp.probe", side_effect=probe), self.assertLogs("pint", "ERROR"):
+            for counter in (3, 5):  # A new cable session starts the pattern again.
+                self.monitor.update_link(link(counter=counter))
+                sent.clear()
+                start = clock.return_value
+                while clock.return_value < start + 400:
+                    self.monitor.active_queries()
+                    clock.return_value += 1
+                # Waits 5, 10 and 20 seconds after each failure, then 300 after an offer.
+                self.assertEqual(sent, [0, 15, 35, 65, 375, 390])
 
     def test_health_tracks_socket_readiness_and_failure(self):
         self.monitor.update_link(link("down"))

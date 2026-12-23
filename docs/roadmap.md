@@ -1,5 +1,9 @@
 # PiNT Hardware roadmap
 
+## v0.8.2
+
+A second maintenance release, from a deeper code review. Ping reports lost replies correctly, a quick cable move no longer shows the previous port's lease, and the hotspot address stays off the wired network. The hotspot recovers when its system services restart, tagged CDP is shown and Active mode retries DHCP sooner. The [release checks](bench.md#v082-release-checks) list what still needs a Pi.
+
 ## v0.8.1
 
 A maintenance release from a full code review. It keeps the wired endpoint running through new neighbours and consecutive tests, preserves Link tests and typed targets on the dashboard, shows DHCP option 121 in passive mode and clears old tool files on a full install. The [release checks](bench.md#v081-release-checks) list what still needs a Pi.

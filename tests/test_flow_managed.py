@@ -107,6 +107,20 @@ class ManagedTests(unittest.TestCase):
                           [dict(lldp, vlan_id=30), cdp], [phone]):
                 self.assertFalse(session.update({"neighbours": heard}), heard)
 
+    def test_many_neighbours_do_not_hide_the_known_port(self):
+        switch = {"protocol": "LLDP", "chassis_id": "02:00:00:00:00:02", "port_id": "Gi1/0/24", "vlan_id": 21}
+        phones = [{"protocol": "CDP", "chassis_id": f"Phone{n}", "port_id": "Port 1"} for n in range(12)]
+        with tempfile.TemporaryDirectory() as root, patch.object(local, "RUN", Path(root)):
+            for first in ([switch], [*phones, switch]):
+                session = context.Context({"neighbours": first})
+                for heard in ([*phones, switch], [switch], [*phones, switch]):
+                    self.assertTrue(session.update({"neighbours": heard}))
+                self.assertFalse(session.update({"neighbours": [*phones, dict(switch, vlan_id=30)]}))
+                session.finish()
+                saved = local.read("context")
+                self.assertLessEqual(len(saved["start"]["advertisements"]), 8)
+                self.assertEqual(len(saved["finish"]["advertisements"]), 8)
+
     def test_context_redaction_and_changed_port(self):
         with tempfile.TemporaryDirectory() as root, patch.object(local, "RUN", Path(root)):
             first = {"interface": {"speed_mbps": 1000, "rx_errors_total": 0},

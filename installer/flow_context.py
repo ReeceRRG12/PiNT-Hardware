@@ -6,6 +6,15 @@ import time
 from installer import flow_local as local
 
 
+def advertised(snapshot):
+    """Identify every neighbour, including its advertised VLAN."""
+    return sorted(
+        (str(n.get("protocol") or "")[:8], str(n.get("chassis_id") or "")[:128],
+         str(n.get("port_id") or "")[:128], str(n.get("vlan_id") or "")[:8])
+        for n in snapshot.get("neighbours", [])
+    )
+
+
 def capture(snapshot):
     iface = snapshot.get("interface", {})
     environment = snapshot.get("environment", {})
@@ -19,11 +28,7 @@ def capture(snapshot):
         data["load_1m"] = round(os.getloadavg()[0], 2)
     except OSError:
         data["load_1m"] = None
-    data["advertisements"] = sorted(
-        (str(n.get("protocol") or "")[:8], str(n.get("chassis_id") or "")[:128],
-         str(n.get("port_id") or "")[:128], str(n.get("vlan_id") or "")[:8])
-        for n in snapshot.get("neighbours", [])
-    )[:8]
+    data["advertisements"] = advertised(snapshot)[:8]
     return data
 
 
@@ -66,12 +71,12 @@ def same_attachment(known, current):
 class Context:
     def __init__(self, snapshot):
         self.start = self.last = capture(snapshot)
-        self.ports = self.start["advertisements"]
+        self.ports = advertised(snapshot)  # The saved record is capped. Compare them all.
         local.write("context", {"start": self.start, "finish": None})
 
     def update(self, snapshot):
         self.last = capture(snapshot)
-        adverts = self.last["advertisements"]
+        adverts = advertised(snapshot)
         if not self.ports:
             self.ports = adverts
         return same_attachment(self.ports, adverts)

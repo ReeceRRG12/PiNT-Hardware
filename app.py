@@ -21,6 +21,8 @@ FILTERS = {
     "cdp": "ether dst 01:00:0c:cc:cc:cc",
     "mdns": "udp port 5353",
 }
+# Seconds from an offer to the next DISCOVER, and from the first unanswered one.
+DHCP_INTERVAL, DHCP_RETRY = 300, 5
 
 
 def _result(status, options=None, fetched_at=0):
@@ -43,6 +45,7 @@ class Monitor:
         self.dhcp = _result("waiting" if active else "passive")
         self.config_status = "starting"
         self.next_config = self.next_dhcp = self.next_mdns = 0
+        self.dhcp_retry = DHCP_RETRY
 
     def update_link(self, sample):
         with self.lock:
@@ -60,6 +63,7 @@ class Monitor:
                 if self.link != "up":
                     self.dhcp = _result("no-link")
                 self.next_config = self.next_dhcp = self.next_mdns = 0
+                self.dhcp_retry = DHCP_RETRY
 
             self.interface = {**sample, **network.rates(sample, self.previous)}
             self.interface.pop("sample_time")
@@ -127,7 +131,12 @@ class Monitor:
             with self.lock:
                 if self.generation == generation:
                     self.dhcp = _result(status, options, time.time())
-                    self.next_dhcp = time.monotonic() + 300
+                    if status == "offer":
+                        delay, self.dhcp_retry = DHCP_INTERVAL, DHCP_RETRY
+                    else:
+                        # A switch port can take 30 seconds to start forwarding. Retry soon, then back off.
+                        delay, self.dhcp_retry = self.dhcp_retry, min(self.dhcp_retry * 2, DHCP_INTERVAL)
+                    self.next_dhcp = time.monotonic() + delay
 
     def listen(self, kind):
         def ready():

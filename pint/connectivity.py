@@ -57,8 +57,7 @@ def _ping(address):
     result["status"] = "error"
     try:
         process = subprocess.run(
-            ["ping", "-4", "-n", "-q", "-I", IFACE, "-c", "3", "-i", "0.3",
-             "-W", "1", "-w", "2", address],
+            ["ping", "-4", "-n", "-q", "-I", IFACE, "-c", "3", "-i", "0.3", "-W", "1", address],
             env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True, timeout=3,
         )
     except subprocess.TimeoutExpired:
@@ -67,7 +66,8 @@ def _ping(address):
     except OSError:
         return result
 
-    # iputils also returns 1 on partial loss when both count and deadline are set.
+    # Don't add a deadline (-w). iputils then sends until three replies arrive, not three requests.
+    # It returns 1 when nothing replied.
     counts = _COUNTS.search(process.stdout)
     if process.returncode not in (0, 1) or not counts:
         return result

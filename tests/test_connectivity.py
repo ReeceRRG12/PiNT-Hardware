@@ -14,11 +14,28 @@ def reply(name="example.com.", records=(), **fields):
     return bytes(DNS(id=1001, qr=1, qd=DNSQR(qname=name), an=list(records), **fields))
 
 
-def ping(received):
-    output = f"3 packets transmitted, {received} received, {(3 - received) * 100 / 3:.4g}% packet loss, time 600ms\n"
-    if received:
-        output += "rtt min/avg/max/mdev = 0.882/1.210/1.538/0.328 ms\n"
-    return subprocess.CompletedProcess(["ping"], 0 if received == 3 else 1, stdout=output)
+def ping(*answered):
+    """Act as iputils towards a target that only answers the given requests.
+
+    -c normally limits the requests sent. With a deadline (-w), it counts replies
+    and iputils keeps sending until enough arrive or time runs out.
+    """
+    def run(args, **_):
+        def option(flag, default=0):
+            return float(args[args.index(flag) + 1]) if flag in args else default
+
+        count, interval, deadline = option("-c"), option("-i", 1), option("-w")
+        sent = received = 0
+        while (received < count and sent * interval < deadline) if deadline else sent < count:
+            sent += 1
+            received += sent in answered
+        output = (f"{sent} packets transmitted, {received} received, "
+                  f"{(sent - received) * 100 / sent:.6g}% packet loss, time 600ms\n")
+        if received:
+            output += "rtt min/avg/max/mdev = 0.882/1.210/1.538/0.328 ms\n"
+        failed = received < count if deadline else not received
+        return subprocess.CompletedProcess(args, int(failed), stdout=output)
+    return run
 
 
 class ConnectivityTests(unittest.TestCase):
@@ -28,7 +45,7 @@ class ConnectivityTests(unittest.TestCase):
             "interface": {"link": "up"},
             "ip": {"ip": "192.0.2.10", "gateway": "192.0.2.1", "dns": ["192.0.2.2", "192.0.2.3"]},
         }
-        self.command = self.stub("subprocess.run", return_value=ping(3))
+        self.command = self.stub("subprocess.run", side_effect=ping(1, 2, 3))
         self.factory = self.stub("socket.socket")
         self.sock = self.factory.return_value.__enter__.return_value
         self.stub("socket.SO_BINDTODEVICE", 25, create=True)
@@ -96,11 +113,14 @@ class ConnectivityTests(unittest.TestCase):
         self.factory.assert_not_called()
 
     def test_gateway_partial_loss_or_timeout_does_not_hide_dns(self):
-        for received, status, loss in [(2, "partial", 33.3), (0, "timeout", 100)]:
-            self.command.return_value = ping(received)
+        # A silent target may still answer later requests, which must never be sent.
+        for answered, status, loss in [((1, 2), "partial", 33.3), ((2, 3, 4, 5), "partial", 33.3),
+                                       ((3, 4, 5, 6, 7), "partial", 66.7), ((), "timeout", 100)]:
+            self.command.side_effect = ping(*answered)
             result = connectivity.run(self.snapshot)
             self.assertEqual(result["gateway"]["status"], status)
-            self.assertEqual(result["gateway"]["received"], received)
+            self.assertEqual(result["gateway"]["sent"], 3)
+            self.assertEqual(result["gateway"]["received"], len({1, 2, 3}.intersection(answered)))
             self.assertEqual(result["gateway"]["loss_percent"], loss)
             self.assertEqual(result["dns"]["status"], "ok")
         self.assertIsNone(result["gateway"]["latency_ms"])

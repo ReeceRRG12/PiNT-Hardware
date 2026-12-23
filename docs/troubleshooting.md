@@ -13,7 +13,7 @@ On v0.5 and later, run `pint-check` on the Pi without sudo. Each line reports a 
 
 Check the Pi has finished its first boot, Ethernet has a DHCP lease and SSH was enabled in Imager. Use the wired address from the router instead of relying on `pint.local`. For example, run `./setup.command reece@192.168.1.20` from the extracted folder. If executable permissions were lost in transit, use `bash setup.command`. A freshly imaged card has new SSH host keys. Verify that you are connecting to the intended Pi before accepting a changed key.
 
-If the setup LAN overlaps `192.168.50.0/24`, use another setup LAN. The installer checks existing routes at install time. Avoid testing on a wired network that overlaps the hotspot subnet because it can also cause routing ambiguity during use.
+If the setup LAN overlaps `192.168.50.0/24`, use another setup LAN. The installer checks existing routes at install time. Avoid testing on a wired network that overlaps the hotspot subnet because it can also cause routing ambiguity during use. The Pi does not answer for `192.168.50.1` on Ethernet, so it cannot take over a wired gateway with that address.
 
 ## Setup stopped
 
@@ -44,6 +44,8 @@ python3 -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:5000/a
 
 Expect `pint-hotspot`, `192.168.50.1/24`, a local dashboard on `127.0.0.1:5000`, a Wi-Fi socket on `192.168.50.1:5000` and a DHCP listener. The proxy service starts on the first client connection. Use a phone on the PiNT hotspot to test the Wi-Fi address. The hotspot intentionally has no internet gateway.
 
+The hotspot restarts with NetworkManager, the Wi-Fi supplicant and nftables, for example during a system update. Allow a minute for it to return.
+
 To retrieve a forgotten password privately, run this on the Pi. Do not include the output in bug reports.
 
 ```sh
@@ -58,7 +60,7 @@ If `pint-update` is missing, install the v0.6 folder once from a wired connectio
 
 ## Readings missing
 
-Check the link and each listener in `/api/health`. A working capture socket with no advertisements can be normal. Confirm the switch is sending the protocol. Check the wired NetworkManager profile and look for the current lease using `nmcli device show eth0`. In passive mode no additional DHCP probe is sent. Restart just the monitor with `sudo systemctl restart pint` to start a new session.
+Check the link and each listener in `/api/health`. A working capture socket with no advertisements can be normal. Confirm the switch is sending the protocol. Check the wired NetworkManager profile and look for the current lease using `nmcli device show eth0`. In passive mode no additional DHCP probe is sent. In active mode PiNT keeps retrying until it receives an offer, which helps on a switch port that takes 30 seconds to start forwarding. Restart just the monitor with `sudo systemctl restart pint` to start a new session.
 
 If NetworkManager reports `eth0` as unmanaged, check `ip -4 address show dev eth0` and `ip -4 route show default dev eth0`. On an existing card using `dhcpcd`, v0.5 reads the live address and route directly. It displays lease details only when it can read the saved lease and the address matches. Leave the wired DHCP service running while using wired SSH. The fresh-card installer still stops if it finds a legacy PiNT installation.
 

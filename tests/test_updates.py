@@ -1,15 +1,18 @@
 """Exercise release selection, archive staging and local swaps without a Pi or network."""
 
 from contextlib import redirect_stderr, redirect_stdout
+import errno
 import fcntl
 import io
 import json
 import os
 from pathlib import Path
+import shutil
+import signal
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 from installer import install, update
 from pint import releases
@@ -255,6 +258,43 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual((self.root / "current").resolve(), self.active)
         self.assertEqual(set(self.active.parent.iterdir()), {previous, self.active})
         self.assertEqual(self.health.call_args_list, [call("0.7"), call("0.6")])
+
+    def test_closed_terminal_does_not_leave_a_third_build(self):
+        previous = self.release("0.5")
+        terminal = Mock()
+
+        def disconnect(_version):
+            terminal.write.side_effect = OSError(errno.EIO, "Input/output error")
+
+        def prune(path, *args, **kwargs):
+            if path == previous:
+                self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+            remove(path, *args, **kwargs)
+
+        remove, handler = shutil.rmtree, signal.getsignal(signal.SIGHUP)
+        self.health.side_effect = disconnect
+        with redirect_stdout(terminal), patch("shutil.rmtree", side_effect=prune):
+            self.perform_install(bundle())
+        current = (self.root / "current").resolve()
+        self.assertEqual(set(current.parent.iterdir()), {current, self.active})
+        self.assertEqual(signal.getsignal(signal.SIGHUP), handler)
+        update.execute("rollback", install, releases)
+        self.assertEqual((self.root / "current").resolve(), self.active)
+
+    def test_closed_terminal_does_not_hide_a_failed_update(self):
+        terminal = Mock()
+
+        def disconnect(_version):
+            terminal.write.side_effect = OSError(errno.EIO, "Input/output error")
+            self.health.side_effect = None
+            raise RuntimeError("health failed")
+
+        self.health.side_effect = disconnect
+        with redirect_stdout(terminal), redirect_stderr(terminal):
+            with self.assertRaisesRegex(RuntimeError, "health failed"):
+                self.perform_install(bundle())
+        self.assertEqual((self.root / "current").resolve(), self.active)
+        self.assertEqual(list(self.active.parent.iterdir()), [self.active])
 
     def test_rollback_failure_and_retry_offline(self):
         old = self.release("0.5")

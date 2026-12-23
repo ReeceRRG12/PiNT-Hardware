@@ -1,5 +1,15 @@
 # PiNT bench checklist
 
+## v0.8.2 release checks
+
+On 23 December 2026 the full Python suite ran 220 tests on macOS with Python 3.15, with 219 passes and one real-engine skip. All 25 dashboard tests, shell syntax and diff checks passed. The same tests passed from a clean copy of the release files. The regression tests for these fixes failed against the v0.8.1 code and passed with the changes. GitHub Actions covers the supported Python 3.11 and 3.13, ShellCheck, the DHCP server file and the systemd units.
+
+The send loops from iputils 20221126 and 20240905, used by Bookworm and Trixie, were compiled on the Mac and run with simulated replies. For every combination of lost replies they sent exactly three requests and finished within two seconds, against PiNT's three-second limit. With any reply missing, the v0.8.1 options sent seven. At phone size in the built-in Chromium browser, the dashboard correctly showed all, some and none of the replies, with no console errors.
+
+A terminal was closed partway through a simulated install and update. The failed install restored the previous build, the update finished and the next one was accepted. The v0.8 and v0.8.1 updaters both refused the v0.8.2 files and asked for the full installer.
+
+**No Pi, touchscreen, Linux guest or real iPerf3 engine was used for this release.** The NetworkManager, ARP, hotspot recovery and DHCP server settings were checked only against source code and documentation. The isolated ARM64 results below are for v0.8. Complete the pending [hardware checks](#hardware-checks), starting with the quick cable move and hotspot recovery, and the [physical checks](#physical-checks).
+
 ## v0.8.1 release checks
 
 On 22 December 2026 the full Python suite ran 207 tests on macOS with Python 3.15, with 206 passes and one real-engine skip. All 25 dashboard tests, ShellCheck and diff checks passed. GitHub Actions covers the supported Python 3.11 and 3.13. The regression tests for all six fixes failed against the v0.8 code and passed with the changes.
@@ -10,7 +20,7 @@ The built-in Chromium browser loaded the dashboard with simulated readings. A tr
 
 ## v0.8 wired endpoint acceptance
 
-The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8.1 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
+The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8.2 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
 
 ### Local evidence
 
@@ -196,7 +206,13 @@ After the phone test, new installs switched to three lowercase groups separated 
 | Port A | Compare IP, gateway, DNS, DHCP server, LLDP/CDP port, VLAN and management address against a known port and its switch configuration | Pending |
 | Port B | Move to another port. The first port's observations, graph and connection counters reset. Only new advertisements and options appear | Pending |
 | Missing services | Test a port without DHCP and a port without LLDP/CDP. The dashboard stays usable and shows unavailable or waiting states | Pending |
-| Optional active mode | On an authorised isolated network, compare the displayed DHCP offer with the server, including two DNS values. Switch back to passive | Pending |
+| Quick cable move | With NetworkManager managing Ethernet, move the cable to a port on another VLAN in under six seconds. The previous address, gateway, DNS and lease options never appear on the new port | Pending |
+| Trunk port | Connect to a Cisco trunk with a native VLAN other than 1. CDP shows the switch, port and native VLAN. With two LLDP devices on one port, Overview keeps showing the same one | Pending |
+| Ping without replies | Ping an unused address, then a target that drops some requests. Each result shows three sent, with no reply or partial loss instead of a failed test | Pending |
+| Hotspot address on Ethernet | On an isolated switch where another device uses 192.168.50.1, capture ARP on Ethernet. Only that device answers | Pending |
+| Hotspot recovery | Over wired SSH, restart NetworkManager, wpa_supplicant and nftables in turn. The hotspot and dashboard return each time. After a reboot, a phone that was connected before gets an address promptly | Pending |
+| Interrupted install | Close the SSH window during a full install and during `pint-update install`. Each one finishes or restores the previous build, and the next update is accepted | Pending |
+| Optional active mode | On an authorised isolated network, compare the displayed DHCP offer with the server, including two DNS values. On a port that takes 30 seconds to start forwarding, the offer appears within a minute. Services stay listed between queries. Switch back to passive | Pending |
 | Repeat install | Reconnect setup Ethernet. Rerun the installer, verify one hotspot, the same password and a working dashboard after reboot | Pending |
 | Optional display | Follow [kiosk checks](kiosk.md). Confirm portrait orientation, touch in each corner, scrolling, boot and browser recovery | Pending |
 

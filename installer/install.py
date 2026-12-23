@@ -24,6 +24,7 @@ PREFIX = Path("/opt/pint")
 CHECK = Path("/usr/local/bin/pint-check")
 ADMIN = Path("/usr/local/sbin")
 PROFILE = Path("/etc/NetworkManager/system-connections/pint-hotspot.nmconnection")
+NM_CONF = Path("/etc/NetworkManager/conf.d/90-pint.conf")
 ENV = Path("/etc/pint/pint.env")
 SYSTEMD = Path("/etc/systemd/system")
 BACKUPS = Path("/var/backups/pint")
@@ -43,6 +44,14 @@ def run(*command, capture=False, check=True, cwd=None):
 
 def output(*command):
     return run(*command, capture=True).stdout.strip()
+
+
+def say(message, file=None):
+    """Report progress during a switch. A closed SSH terminal must not interrupt it."""
+    try:
+        print(message, file=file, flush=True)
+    except OSError:
+        pass
 
 
 def arguments(argv=None):
@@ -167,6 +176,7 @@ def render_config(active):
     profile = (CONFIG / "hotspot.nmconnection").read_text().replace("@PASSWORD@", password)
     files = {
         PROFILE: (profile, 0o600),
+        NM_CONF: ((CONFIG / "networkmanager.conf").read_text(), 0o644),
         ENV: (f"PINT_ACTIVE={int(active)}\n", 0o600),
         CHECK: ((SOURCE / "installer/check.py").read_text(), 0o755),
         ADMIN / "pint-flow": ((SOURCE / "installer/flow.py").read_text(), 0o755),
@@ -286,6 +296,7 @@ def start_services(version=VERSION):
     run("systemctl", "daemon-reload")
     run("systemctl", "restart", "pint.service")
     wait_for_monitor(version)
+    run("nmcli", "general", "reload", "conf")
     run("nmcli", "connection", "load", PROFILE)
     run("systemctl", "restart", "pint-hotspot.service")
     run("systemctl", "stop", "pint-web.service")
@@ -329,7 +340,7 @@ def activate(release, files):
                 target = path.relative_to(PREFIX) if path.is_relative_to(PREFIX) else path.name
                 atomic_write(backup / target, before[0], 0o600)
     if backup.exists():
-        print(f"Previous configuration saved in {backup}")
+        say(f"Previous configuration saved in {backup}")
     try:
         for path in changes:
             if wanted[path] is None:
@@ -339,7 +350,7 @@ def activate(release, files):
         point_to(release)
         start_services()
     except BaseException:
-        print("Setup failed. Restoring the previous PiNT configuration.", file=sys.stderr)
+        say("Setup failed. Restoring the previous PiNT configuration.", file=sys.stderr)
         if not old:
             run("systemctl", "stop", "pint-web.service", check=False)
             run("systemctl", "disable", "--now", *UNITS, check=False)
@@ -358,6 +369,7 @@ def activate(release, files):
         else:
             current.unlink(missing_ok=True)
             run("systemctl", "daemon-reload")
+            run("nmcli", "general", "reload", "conf", check=False)
             run("nmcli", "connection", "reload", check=False)
         raise
     # Keep the last successful build. Only prune releases marked by this installer.

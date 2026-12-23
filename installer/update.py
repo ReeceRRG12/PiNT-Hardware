@@ -130,7 +130,7 @@ def retained(current):
     return candidates[0] if candidates else None
 
 
-def activate(installer, current, version, candidate, target, installing):
+def activate(installer, current, version, candidate, target, installing, older=None):
     def restart(path, expected):
         installer.point_to(path)
         installer.run("systemctl", "restart", "pint.service")
@@ -146,11 +146,15 @@ def activate(installer, current, version, candidate, target, installing):
         restart(current, version)
         if installing:
             shutil.rmtree(candidate)
-        print("Activation failed. Restored the current build.", file=sys.stderr)
+        installer.say("Activation failed. Restored the current build.", file=sys.stderr)
         raise
+    else:
+        installer.say(f"Running PiNT v{target}. The previous build is available for offline rollback.")
+        # Finish pruning before SIGHUP is restored. Two retained builds would block the next update.
+        if older is not None:
+            shutil.rmtree(older)
     finally:
         signal.signal(signal.SIGHUP, previous_hup)
-    print(f"Running PiNT v{target}. The previous build is available for offline rollback.")
 
 
 def execute(action, installer, releases):
@@ -179,9 +183,7 @@ def execute(action, installer, releases):
         return
     print(f"Staging PiNT v{newest} from GitHub commit {sha}.")
     candidate = stage(installer, releases, newest, sha)
-    activate(installer, current, version, candidate, newest, installing=True)
-    if previous is not None:
-        shutil.rmtree(previous)
+    activate(installer, current, version, candidate, newest, installing=True, older=previous)
 
 
 def run_locked(action):

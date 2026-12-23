@@ -1,6 +1,8 @@
 """Exercise the real release files and SSH bundle, without sudo or network access."""
 
+import configparser
 from contextlib import redirect_stderr, redirect_stdout
+import errno
 import io
 import json
 import os
@@ -20,6 +22,7 @@ class InstallerTests(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.root = Path(work.name).resolve()
         locations = dict(PREFIX="opt/pint", PROFILE="etc/nm/pint-hotspot.nmconnection",
+                         NM_CONF="etc/nm/conf.d/90-pint.conf",
                          ENV="etc/pint/pint.env", SYSTEMD="etc/systemd/system",
                          BACKUPS="var/backups/pint", CHECK="usr/local/bin/pint-check", ADMIN="usr/local/sbin")
         for name, item in locations.items():
@@ -129,6 +132,53 @@ class InstallerTests(unittest.TestCase):
         for path, (content, _) in initial.items():
             self.assertEqual(path.read_text(), content)
         self.assertEqual(self.ready.call_count, 3)
+
+    def test_closed_terminal_does_not_stop_a_rollback(self):
+        initial, _ = setup.render_config(False)
+        old = setup.stage_release()
+        setup.activate(old, initial)
+        terminal = Mock()
+
+        def disconnect(*_):
+            terminal.write.side_effect = OSError(errno.EIO, "Input/output error")
+            self.ready.side_effect = None  # The previous release is still healthy.
+            raise RuntimeError("capture failed")
+
+        self.ready.side_effect = disconnect
+        with redirect_stdout(terminal), redirect_stderr(terminal):
+            with self.assertRaisesRegex(RuntimeError, "capture failed"):
+                setup.activate(setup.stage_release(), setup.render_config(True)[0])
+        self.assertEqual((setup.PREFIX / "current").resolve(), old)
+        for path, (content, _) in initial.items():
+            self.assertEqual(path.read_text(), content)
+        self.assertEqual(self.ready.call_count, 3)
+
+    def test_ethernet_settings_are_loaded_and_removed_again_on_failure(self):
+        files, _ = setup.render_config(False)
+        text, mode = files[setup.NM_CONF]
+        settings = configparser.ConfigParser()
+        settings.read_string(text)
+        section, = settings.sections()
+        self.assertTrue(section.startswith("device-"))
+        self.assertEqual(dict(settings[section]),
+                         {"match-device": "interface-name:eth0", "carrier-wait-timeout": "0"})
+        self.assertEqual(mode, 0o644)
+        present = []
+
+        def run(*args, **_):
+            if args == ("nmcli", "general", "reload", "conf"):
+                present.append(setup.NM_CONF.exists())
+
+        self.run.side_effect = run
+        for old in (None, setup.PREFIX / "releases/v0.8.1-original"):
+            if old:
+                old.mkdir(parents=True)
+                setup.point_to(old)
+            self.hotspot.side_effect = [RuntimeError("no address"), None]
+            with redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, "no address"):
+                setup.activate(setup.stage_release(), files)
+            self.assertEqual(present, [True, False])
+            present.clear()
 
     def test_tools_dropped_by_a_release_are_removed_or_restored_on_failure(self):
         files, _ = setup.render_config(False)
@@ -302,6 +352,20 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError), redirect_stdout(io.StringIO()):
             setup.install(setup.arguments(["--kiosk"]))
         self.assertNotIn("apt-get", str(self.run.call_args_list))
+
+    def test_hotspot_follows_its_dependencies_and_stays_off_ethernet(self):
+        unit = (setup.CONFIG / "pint-hotspot.service").read_text()
+        order = dict(line.split("=", 1) for line in unit.splitlines() if line.startswith(("After=", "PartOf=")))
+        restarts = set(order["PartOf"].split())
+        self.assertEqual(restarts, {"NetworkManager.service", "wpa_supplicant.service", "nftables.service"})
+        self.assertLessEqual(restarts, set(order["After"].split()))
+        # Linux must stop answering for 192.168.50.1 on Ethernet before the address exists.
+        before, _, _ = unit.partition("connection up")
+        self.assertIn("sysctl -q -w net.ipv4.conf.all.arp_ignore=1 net.ipv4.conf.all.arp_announce=2\n", before)
+        # Returning phones ask for an address that dnsmasq forgot when it restarted.
+        dhcp = (setup.CONFIG / "dnsmasq.conf").read_text().splitlines()
+        self.assertIn("leasefile-ro", dhcp)
+        self.assertIn("dhcp-authoritative", dhcp)
 
     def test_service_boundaries(self):
         config = setup.CONFIG

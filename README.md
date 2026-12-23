@@ -1,6 +1,6 @@
 # Pi Network Tools | PiNT Hardware
 
-**v0.8.1 · Pi 4 Model B · headless or optional touchscreen**
+**v0.8.2 · Pi 4 Model B · headless or optional touchscreen**
 
 PiNT is a portable switch port tester. Plug Ethernet into a port and read the results on a phone connected to the PiNT hotspot, an optional 3.5-inch touchscreen or both at once. The dashboard works without internet access after installation. Checking GitHub for updates needs internet access.
 
@@ -16,7 +16,7 @@ Expand the prompt and copy the whole block into Codex or Claude as one message. 
 <summary><strong>Show the PiNT setup prompt</strong></summary>
 
 ```text
-Help me set up PiNT Hardware v0.8.1 on a Raspberry Pi 4 Model B using the
+Help me set up PiNT Hardware v0.8.2 on a Raspberry Pi 4 Model B using the
 GitHub installer below. Default to headless mode and passive discovery.
 Don't run network tests automatically. Run read-only checks yourself if
 you have SSH access. Otherwise give me one command at a time and wait
@@ -53,12 +53,12 @@ for each result. Ask only for missing details.
    reconnect over Ethernet after the reboot. Never overwrite conflicting
    display settings to force setup.
 
-pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8.1/bootstrap.sh) && bash -c "$pint" bash --headless
+pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8.2/bootstrap.sh) && bash -c "$pint" bash --headless
 
 5. While wired, run these on the Pi as the SSH user, one at a time.
    cat /opt/pint/current/pint/VERSION
    pint-check
-   Expect 0.8.1 and passing checks. Investigate failures before continuing.
+   Expect 0.8.2 and passing checks. Investigate failures before continuing.
    Help me join PiNT on my phone, stay connected without internet and
    open http://192.168.50.1:5000 to check Overview and Settings. If the
    port has a gateway, check that Link shows it as the Ping target.
@@ -84,10 +84,10 @@ Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power
 1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), select Pi 4 and **Raspberry Pi OS Lite (64-bit)**. Both Trixie and Bookworm (Legacy) support headless and kiosk setup. For a [compatible MPI3501 touchscreen](docs/kiosk.md), fit the panel with the Pi powered off.
 2. Set hostname `pint`, your own username, SSH access (preferably a key) and the correct wireless country. Leave Wi-Fi network credentials blank. If your Imager doesn't set the country, the installer will ask.
 3. Connect Ethernet to an internet-connected setup network with DHCP, power on and allow the first boot to finish. Your computer must be able to reach the Pi. Use a setup network outside `192.168.50.0/24`. The Pi needs access to the OS repositories and PyPI during setup.
-4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.8.1 headless** from GitHub. A fresh installation defaults to passive discovery.
+4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.8.2 headless** from GitHub. A fresh installation defaults to passive discovery.
 
    ```sh
-   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8.1/bootstrap.sh) && bash -c "$pint" bash --headless
+   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8.2/bootstrap.sh) && bash -c "$pint" bash --headless
    ```
 
    For the MPI3501, replace `--headless` with `--kiosk`. On a fresh card, reboot when prompted to load the display drivers, then reconnect over SSH. Check the [screen and touch controls](docs/kiosk.md#first-boot) on the Pi.
@@ -115,11 +115,11 @@ The [touchscreen layout](docs/kiosk.md) has large **Page up** and **Page down** 
 
 ## Local installation and updates
 
-**Upgrading to v0.8.1?** Use the [full GitHub installer in step 4](#fresh-sd-card-to-dashboard) over wired SSH, including from v0.8. The endpoint and installer tools have changed, so `pint-update install` will ask for a full install. From v0.7.2 or earlier, this also adds the service account, systemd unit and local management tools introduced in v0.8. Test the optional endpoint on a spare card before field use.
+**Upgrading to v0.8.2?** Use the [full GitHub installer in step 4](#fresh-sd-card-to-dashboard) over wired SSH, including from v0.8.1. The hotspot, network and installer settings have changed, so `pint-update install` will ask for a full install. From v0.7.2 or earlier, this also adds the service account, systemd unit and local management tools introduced in v0.8. Test the optional endpoint on a spare card before field use.
 
 Choose `--kiosk` to set up the supported screen. The `--headless` flag skips display setup and preserves an existing kiosk. To switch it off, use [Display mode](#display-mode).
 
-**Local alternative on Mac or Linux.** Download and extract the [v0.8.1 ZIP](https://github.com/ReeceRRG12/PiNT-Hardware/archive/refs/tags/v0.8.1.zip). Run `bash setup.command --headless` in that folder. Enter your Pi username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions and installs the files in that folder.
+**Local alternative on Mac or Linux.** Download and extract the [v0.8.2 ZIP](https://github.com/ReeceRRG12/PiNT-Hardware/archive/refs/tags/v0.8.2.zip). Run `bash setup.command --headless` in that folder. Enter your Pi username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions and installs the files in that folder.
 
 If the files are **already on the Pi**, run `bash install.sh` in their directory. Use a wired SSH session or a local console. The launcher and installer support the same mode flags. No Git client is required on the Pi.
 
@@ -141,9 +141,9 @@ The phone dashboard at `/` and the Pi's local `/kiosk` view share the same readi
 | mDNS | Announced services and resolved IPv4 addresses. One device can have several services. |
 | DHCP | Current wired lease options in passive mode, or an offer in active mode |
 
-The header shows the link and discovery mode. Tap the refresh icon to read the latest snapshot. All panels update together every three seconds. Moving the cable clears the discovery session, including outstanding DHCP results. The traffic chart shows up to 60 seconds on a shared scale. Connection counters start when the monitor first sees link up and reset on a cable change or service restart. Interface totals are cumulative. Unknown readings indicate unavailable data or a counter reset. A switch must advertise LLDP or CDP for neighbours to appear.
+The header shows the link and discovery mode. Tap the refresh icon to read the latest snapshot. All panels update together every three seconds. Moving the cable clears the discovery session, the wired lease and any outstanding DHCP results. The traffic chart shows up to 60 seconds on a shared scale. Connection counters start when the monitor first sees link up and reset on a cable change or service restart. Interface totals are cumulative. Unknown readings indicate unavailable data or a counter reset. A switch must advertise LLDP or CDP for neighbours to appear.
 
-**Passive is the initial default.** PiNT listens for announcements and reads the current lease. Raspberry Pi OS still sends ordinary traffic, including DHCP. On a network where you have permission, add `--active` at installation to send periodic mDNS queries and a DHCP DISCOVER using the Pi's own Ethernet MAC. PiNT waits for an offer and does not take out a second lease. Set `--passive` to switch back. Repeat installs preserve this choice when neither flag is supplied.
+**Passive is the initial default.** PiNT listens for announcements and reads the current lease. Raspberry Pi OS still sends ordinary traffic, including DHCP. On a network where you have permission, add `--active` at installation to send periodic mDNS queries and a DHCP DISCOVER using the Pi's own Ethernet MAC. PiNT waits for an offer and does not take out a second lease. If none arrives, it tries again after five seconds, then at longer intervals up to five minutes. Set `--passive` to switch back. Repeat installs preserve this choice when neither flag is supplied.
 
 ### Optional wired endpoint
 
@@ -159,7 +159,7 @@ Choose a tool, check the target and press its action button. Opening the tab sen
 
 | Tool | How to use it |
 | --- | --- |
-| **Ping** | The current gateway is filled in automatically. Keep it or enter one IPv4 address. Tap **Ping** for up to three replies, packet loss and mean latency. Tap **Use gateway** to reset the target. If there is no gateway, enter an address manually. |
+| **Ping** | The current gateway is filled in automatically. Keep it or enter one IPv4 address. Tap **Ping** to send three requests and see the replies, packet loss and mean latency. Tap **Use gateway** to reset the target. If there is no gateway, enter an address manually. |
 | **Traceroute** | Enter one IPv4 address and tap **Trace**. PiNT sends one ICMP echo per hop, up to 12 hops. A silent router can still forward traffic. A trace that hits the limit leaves the destination unconfirmed. |
 | **NSlookup** | Enter a DNS name and tap **Look up**. See the wired DNS server, IPv4 answers and lookup time. No ping is sent. |
 | **Gateway + DNS** | Enter a name and tap **Run test** for the original v0.6 check. This always tests the wired gateway and the first usable wired DNS server. |
@@ -194,20 +194,28 @@ Open the private link printed by SSH on that computer within five minutes. Keep 
 
 ## Security and recovery
 
-- The dashboard uses HTTP with no separate login. Share the hotspot password only with people authorised to see the readings. The Waitress server listens on loopback and a systemd socket serves the dashboard on `wlan0`. The installer blocks forwarding to and from the hotspot and provides DHCP only on Wi-Fi. It leaves your SSH configuration in place.
-- PiNT runs as `pint-svc` with the raw packet capability. Setup leaves wired networking in place and reserves the Wi-Fi radio for a local management access point without internet sharing. On a fresh installation NetworkManager normally manages Ethernet.
+- The dashboard uses HTTP with no separate login. Share the hotspot password only with people authorised to see the readings. The Waitress server listens on loopback and a systemd socket serves the dashboard on `wlan0`. The installer blocks forwarding to and from the hotspot and provides DHCP only on Wi-Fi. It leaves your SSH configuration in place. The Pi answers for `192.168.50.1` on Wi-Fi only.
+- PiNT runs as `pint-svc` with the raw packet capability. Setup leaves wired networking in place and reserves the Wi-Fi radio for a local management access point without internet sharing. On a fresh installation NetworkManager normally manages Ethernet. PiNT adds `/etc/NetworkManager/conf.d/90-pint.conf` so that `eth0` drops its lease as soon as the link goes down. Without it, NetworkManager waits six seconds and a quick cable move can keep the previous port's address.
 - For connection problems, password recovery and logs see [troubleshooting](docs/troubleshooting.md). For local tests and simulated readings see [contributing](CONTRIBUTING.md).
 
 ## What's changed
 
-v0.8.1 fixes six bugs. [Use the full installer to upgrade](#local-installation-and-updates).
+v0.8.2 fixes 13 bugs found in a full code review. [Use the full installer to upgrade](#local-installation-and-updates).
 
-- The wired endpoint keeps running when another neighbour is heard or an old one expires. It still stops on link loss or a changed VLAN.
-- The endpoint allows iPerf3 up to a second to reopen its listener between tests.
-- One missed dashboard refresh no longer cancels a running Link test or clears its result.
-- Ping and Traceroute targets typed while unplugged stay in place when you connect.
-- Passive mode shows DHCP option 121, classless static routes, from NetworkManager.
-- The full installer removes tool files left by an older release, which would otherwise block `pint-update`.
+- Ping sends exactly three requests. Lost replies now show as partial loss or no reply instead of a failed test.
+- Moving the cable quickly no longer shows the previous port's address, gateway, DNS or lease options.
+- The Pi no longer answers for `192.168.50.1` on Ethernet, so it cannot disrupt a wired network whose gateway uses that address.
+- The hotspot returns by itself after NetworkManager or the Wi-Fi supplicant restarts. Phones that were connected before a reboot can rejoin straight away.
+- CDP and LLDP that arrive with a VLAN tag are shown. An advertised VLAN of 0 is treated as unknown.
+- Overview keeps showing the same switch port when several devices send LLDP.
+- Active mode retries DHCP within seconds instead of after five minutes, and keeps discovered services listed between queries.
+- Service names keep any "@" they contain.
+- Closing the SSH window during an install or update no longer stops a rollback or blocks the next update.
+- The wired endpoint keeps running however many neighbours join.
+
+The network and hotspot changes have not been tested on a Pi yet. See the [release checks](docs/bench.md#v082-release-checks).
+
+v0.8.1 kept the wired endpoint running through neighbour changes and consecutive iPerf3 tests, protected running Link tests and typed targets, showed DHCP option 121 in passive mode and cleared old tool files on a full install.
 
 v0.8 added a temporary wired iPerf3 server with local administrator controls, phone and kiosk status, and automatic shutdown on expiry or cable loss.
 
