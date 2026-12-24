@@ -18,7 +18,7 @@ The port tester works without either engine. Standard mode has **no pairing**. A
 
 ## Installation and recovery
 
-Use the [full Hardware installation path](../README.md#local-installation-and-updates) for v0.8.2 on a spare Pi 4B card. Upgrades from v0.8.1 and earlier require the full installer. The new installer stages the administrator command, an unprivileged service account and a static service with no boot target. It does not install either engine. Existing hotspot credentials, discovery choice and display settings follow the normal upgrade path. Do not change wired networking or enable the unit.
+Use the [full Hardware installation path](../README.md#local-installation-and-updates) for v0.8.3 on a spare Pi 4B card. Upgrades from v0.8.1 and earlier require the full installer. The new installer stages the administrator command, an unprivileged service account and a static service with no boot target. It does not install either engine. Existing hotspot credentials, discovery choice and display settings follow the normal upgrade path. Do not change wired networking or enable the unit.
 
 On the authorised Pi only, optionally run `sudo apt install iperf3` and decline the daemon prompt. Check `systemctl is-enabled iperf3.service`, `systemctl is-active iperf3.service` and `sudo ss -lntup 'sport = :5201'`. Expect disabled or absent, inactive and no matching listener. Resolve an existing service with its owner first. If you enabled the package daemon yourself on the spare card, disable that daemon before using PiNT. Verify the package with `/usr/bin/iperf3 --version`, `/usr/bin/iperf3 --help` and the [ESnet iPerf3 options reference](https://software.es.net/iperf/invoking.html). Prefer the installed help for flag availability.
 

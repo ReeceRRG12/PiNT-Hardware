@@ -1,5 +1,13 @@
 # PiNT bench checklist
 
+## v0.8.3 release checks
+
+v0.8.3 changes only the version number, the pinned install commands and the documentation. The application, installer, configuration and tests are the same as v0.8.2, so the [v0.8.2 checks](#v082-release-checks) below still describe how the fixes were tested.
+
+On 24 December 2026 all 25 dashboard tests, shell syntax and diff checks passed on macOS. The Python suite was not repeated there. GitHub Actions ran it for v0.8.2 on Python 3.11 and 3.13, with 219 of 220 tests passing and one real-engine skip on each, and repeats it for v0.8.3 before the tag is published. The v0.8.2 updater accepts v0.8.3. The v0.8.1 updater refuses it and asks for the full installer.
+
+**No Pi, touchscreen, Linux guest or real iPerf3 engine was used for this release.** Complete the pending [hardware checks](#hardware-checks), starting with the quick cable move and hotspot recovery, and the [physical checks](#physical-checks).
+
 ## v0.8.2 release checks
 
 On 23 December 2026 the full Python suite ran 220 tests on macOS with Python 3.15, with 219 passes and one real-engine skip. All 25 dashboard tests, shell syntax and diff checks passed. The same tests passed from a clean copy of the release files. The regression tests for these fixes failed against the v0.8.1 code and passed with the changes. GitHub Actions covers the supported Python 3.11 and 3.13, ShellCheck, the DHCP server file and the systemd units.
@@ -20,7 +28,7 @@ The built-in Chromium browser loaded the dashboard with simulated readings. A tr
 
 ## v0.8 wired endpoint acceptance
 
-The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8.2 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
+The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8.3 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
 
 ### Local evidence
 
