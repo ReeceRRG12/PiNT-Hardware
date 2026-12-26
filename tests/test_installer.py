@@ -499,6 +499,31 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(sleep.call_count, 1)
 
     @patch.object(setup.time, "sleep")
+    @patch.object(setup, "output")
+    def test_hotspot_requires_its_exact_local_web_address(self, output, sleep):
+        own = "192.168.50.1"
+        for address in (own, own + "%wlan0"):
+            with self.subTest(address=address):
+                sleep.reset_mock()
+                sockets = iter([
+                    "LISTEN 0 128 192.168.50.10%wlan0:5000 *:*",
+                    "LISTEN 0 128 192.168.50.1%eth0:5000 *:*",
+                    "LISTEN 0 128 127.0.0.1:5000 *:*\n"
+                    f"LISTEN 0 128 {address}:5000 *:*",
+                ])
+
+                def status(*args):
+                    if args[0] == "systemctl":
+                        return "52"
+                    if args[0] == "ss":
+                        return next(sockets) if args[1] == "-Hltn" else "dnsmasq,pid=52,fd=6"
+                    return "pint-hotspot" if args[0] == "nmcli" else f"inet {own}/24 brd 192.168.50.255"
+
+                output.side_effect = status
+                setup.wait_for_hotspot()
+                self.assertEqual(sleep.call_count, 2)
+
+    @patch.object(setup.time, "sleep")
     @patch.object(setup, "build_opener")
     def test_a_live_http_server_is_not_enough(self, opener, sleep):
         stats = {"listeners": dict.fromkeys(("lldp", "cdp", "mdns"), "running"),

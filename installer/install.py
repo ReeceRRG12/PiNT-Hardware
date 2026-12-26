@@ -285,8 +285,10 @@ def wait_for_hotspot():
         pid = output("systemctl", "show", "-p", "MainPID", "--value", "pint-hotspot.service")
         dhcp = output("ss", "-Hlunp", "sport = :67")
         web = output("ss", "-Hltn", "sport = :5000")
+        # Some versions of ss omit the interface suffix. Match the local endpoint exactly.
+        listeners = {row.split()[3] for row in web.splitlines() if len(row.split()) >= 4}
         if (pid.isdigit() and pid != "0" and f"pid={pid}," in dhcp
-                and HOTSPOT in web
+                and listeners & {f"{HOTSPOT}:5000", f"{HOTSPOT}%wlan0:5000"}
                 and output("nmcli", "-g", "GENERAL.CONNECTION", "device", "show", "wlan0") == "pint-hotspot"
                 and f"inet {HOTSPOT}/24 " in output("ip", "-4", "address", "show", "dev", "wlan0")):
             return
