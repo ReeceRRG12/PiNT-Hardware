@@ -1,5 +1,22 @@
 # PiNT bench checklist
 
+## v0.8.5 release checks
+
+On 26 December 2026, 236 offline Python tests and all 27 dashboard tests passed on macOS with Python 3.14 and Node 25. The same selection on v0.8.4 passed 227 Python and 26 dashboard tests. Both runs excluded the local socket and real iPerf3 cases. The candidate used the same pinned dependencies from a Python archive without optional native MarkupSafe acceleration.
+
+Headless Chrome used simulated readings at 320 × 480 and 390 × 844. All five tabs and Settings fitted horizontally at normal and 150% body text size. Settings focused its close button, the accented switch name appeared, and the listening state and traffic sample label were visible. The fixture sent no test requests. Physical touch, screen readers and supported Linux runtimes still need separate checks.
+
+The v0.8.4 updater accepted its own archived layout and requested the full installer for the v0.8.5 files. The v0.8.5 updater accepted its own layout. These checks used local Git archives and stopped before any install.
+
+- Temporary releases and simulated services cover a failed completion marker, the precise hotspot listener and invalid monitor replies. Setup errors omit raw health response data.
+- Gateway + DNS was exercised with the same addresses across a simulated cable move during Ping. The resolver was not called for the old connection. A missing or conflicting NetworkManager state left the lease unknown.
+- The switch test cuts LLDP records at every byte for 16 port names. It checks malformed and complete withdrawals, padding and VLAN updates. Another case checks expiry when the discovery table fills before a poll.
+- The dashboard and SSH status checks use a simulated clock around the endpoint deadline. Test records never open a listener. The graph reports the sample count even after a monitoring gap.
+
+A separate offline replay used seed 20261226. It checked 12,500 discovery events against an independent model, 18,028 cut-short LLDP and CDP frames, 1,200 link samples and 112 simulated rollback swaps. Synthetic DNS, mDNS, DHCP, Ping, Traceroute, kiosk, profile, update and local status cases also passed.
+
+**Physical testing remains pending.** Use a spare card for the [hardware checks](#hardware-checks) and [physical checks](#physical-checks). Verify installation recovery, the hotspot listener, first switch advert, a quick cable move and the endpoint countdown on the Pi.
+
 ## v0.8.4 release checks
 
 On 26 December 2026 the macOS checks used Python 3.11 and 3.13. Each ran 229 tests with 228 passes and one skip for system iPerf3. All 26 dashboard tests and ShellCheck passed. The v0.8.3 updater accepted its own files and requested the full installer when given the v0.8.4 files.
@@ -38,7 +55,7 @@ The built-in Chromium browser loaded the dashboard with simulated readings. A tr
 
 ## v0.8 wired endpoint acceptance
 
-The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8.4 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
+The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8.5 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
 
 ### Local evidence
 

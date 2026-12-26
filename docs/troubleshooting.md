@@ -56,11 +56,11 @@ sudo grep '^psk=' /etc/NetworkManager/system-connections/pint-hotspot.nmconnecti
 
 ## Private settings and updates
 
-To upgrade to v0.8.4, use the [full installer](../README.md#local-installation-and-updates) over wired SSH. The request for a full installation is expected even on v0.8.3.
+To upgrade to v0.8.5, use the [full installer](../README.md#local-installation-and-updates) over wired SSH. The request for a full installation is expected even on v0.8.4.
 
 The v0.6 password link opens on the computer that started the SSH tunnel. Keep SSH open and use the full link once within five minutes. If the page expired, start the command again. If port 8765 is busy, close the previous session first. An unsuccessful restart triggers an attempt to restore the original Wi-Fi profile. Use wired SSH to run `pint-check` and confirm the hotspot is back before reconnecting the phone. Never share the link or screenshot it.
 
-If `pint-update` is missing, install the v0.6 folder once from a wired connection. If the update check cannot contact GitHub, check DNS, internet access and the Pi clock. If system requirements changed, use the full installer from the target release. A rollback needs one complete previous build. Keep the installer backups private, as they can contain Wi-Fi credentials. Do not change the current symlink, create installation markers manually or edit release permissions to force an incomplete update.
+If `pint-update` is missing, follow the [full installation instructions](../README.md#local-installation-and-updates) over wired SSH. If the update check cannot contact GitHub, check DNS, internet access and the Pi clock. If system requirements changed, use the full installer from the target release. A rollback needs one complete previous build. Keep the installer backups private, as they can contain Wi-Fi credentials. Do not change the current symlink, create installation markers manually or edit release permissions to force an incomplete update.
 
 ## Readings missing
 

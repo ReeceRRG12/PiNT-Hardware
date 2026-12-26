@@ -1,5 +1,9 @@
 # PiNT Hardware roadmap
 
+## v0.8.5
+
+Setup checks the hotspot listener and monitor more closely and attempts rollback if it cannot mark a build as complete. Link and Switch handle partial readings, port changes and expired records. The dashboard and SSH agree on the endpoint countdown and explain the full installer requirement. See the [release checks](bench.md#v085-release-checks).
+
 ## v0.8.4
 
 Link clears targets when leaving a port that never got an IP address. Switch keeps early LLDP and CDP adverts for the correct connection. The installer restores the hotspot's global ARP settings if activation fails. Use the [full installer](../README.md#local-installation-and-updates) to upgrade, including from v0.8.3. The [release checks](bench.md#v084-release-checks) list what still needs a Pi.

@@ -1,6 +1,6 @@
 # Pi Network Tools | PiNT Hardware
 
-**v0.8.4 · Pi 4 Model B · headless or optional touchscreen**
+**v0.8.5 · Pi 4 Model B · headless or optional touchscreen**
 
 PiNT is a portable switch port tester. Plug Ethernet into a port and read the results on a phone connected to the PiNT hotspot, an optional 3.5-inch touchscreen or both at once. The dashboard works without internet access after installation. Checking GitHub for updates needs internet access.
 
@@ -16,7 +16,7 @@ Expand the prompt and copy the whole block into Codex or Claude as one message. 
 <summary><strong>Show the PiNT setup prompt</strong></summary>
 
 ```text
-Help me set up PiNT Hardware v0.8.4 on a Raspberry Pi 4 Model B using the
+Help me set up PiNT Hardware v0.8.5 on a Raspberry Pi 4 Model B using the
 GitHub installer below. Default to headless mode and passive discovery.
 Don't run network tests automatically. Run read-only checks yourself if
 you have SSH access. Otherwise give me one command at a time and wait
@@ -53,12 +53,12 @@ for each result. Ask only for missing details.
    reconnect over Ethernet after the reboot. Never overwrite conflicting
    display settings to force setup.
 
-pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8.4/bootstrap.sh) && bash -c "$pint" bash --headless
+pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8.5/bootstrap.sh) && bash -c "$pint" bash --headless
 
 5. While wired, run these on the Pi as the SSH user, one at a time.
    cat /opt/pint/current/pint/VERSION
    pint-check
-   Expect 0.8.4 and passing checks. Investigate failures before continuing.
+   Expect 0.8.5 and passing checks. Investigate failures before continuing.
    Help me join PiNT on my phone, stay connected without internet and
    open http://192.168.50.1:5000 to check Overview and Settings. If the
    port has a gateway, check that Link shows it as the Ping target.
@@ -84,10 +84,10 @@ Use a **spare microSD card** (16 GB or larger), a Pi 4 Model B, a suitable power
 1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/), select Pi 4 and **Raspberry Pi OS Lite (64-bit)**. Both Trixie and Bookworm (Legacy) support headless and kiosk setup. For a [compatible MPI3501 touchscreen](docs/kiosk.md), fit the panel with the Pi powered off.
 2. Set hostname `pint`, your own username, SSH access (preferably a key) and the correct wireless country. Leave Wi-Fi network credentials blank. If your Imager doesn't set the country, the installer will ask.
 3. Connect Ethernet to an internet-connected setup network with DHCP, power on and allow the first boot to finish. Your computer must be able to reach the Pi. Use a setup network outside `192.168.50.0/24`. The Pi needs access to the OS repositories and PyPI during setup.
-4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.8.4 headless** from GitHub. A fresh installation defaults to passive discovery.
+4. SSH into the Pi over Ethernet with your Imager account, for example `ssh admin@pint.local`. Verify the host key on first connection. Run this command in the Pi's terminal to install **v0.8.5 headless** from GitHub. A fresh installation defaults to passive discovery.
 
    ```sh
-   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8.4/bootstrap.sh) && bash -c "$pint" bash --headless
+   pint=$(curl -fsSL https://raw.githubusercontent.com/ReeceRRG12/PiNT-Hardware/v0.8.5/bootstrap.sh) && bash -c "$pint" bash --headless
    ```
 
    For the MPI3501, replace `--headless` with `--kiosk`. On a fresh card, reboot when prompted to load the display drivers, then reconnect over SSH. Check the [screen and touch controls](docs/kiosk.md#first-boot) on the Pi.
@@ -115,17 +115,17 @@ The [touchscreen layout](docs/kiosk.md) has large **Page up** and **Page down** 
 
 ## Local installation and updates
 
-**Upgrading to v0.8.4?** Use the [full GitHub installer in step 4](#fresh-sd-card-to-dashboard) over wired SSH, including from v0.8.3. The installer now restores ARP settings on failure, so `sudo pint-update install` will ask for a full install. From v0.7.2 or earlier, this also adds the service account, systemd unit and local management tools introduced in v0.8. Test the optional endpoint on a spare card before field use.
+**Upgrading to v0.8.5?** Use the [full GitHub installer in step 4](#fresh-sd-card-to-dashboard) over wired SSH, including from v0.8.4. The installer and the SSH tools have changed, so `sudo pint-update install` will ask for a full install. From v0.7.2 or earlier, this also adds the service account, systemd unit and local management tools introduced in v0.8. Test the optional endpoint on a spare card before field use.
 
 Choose `--kiosk` to set up the supported screen. The `--headless` flag skips display setup and preserves an existing kiosk. To switch it off, use [Display mode](#display-mode).
 
-**Local alternative on Mac or Linux.** Download and extract the [v0.8.4 ZIP](https://github.com/ReeceRRG12/PiNT-Hardware/archive/refs/tags/v0.8.4.zip). Run `bash setup.command --headless` in that folder. Enter your Pi username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions and installs the files in that folder.
+**Local alternative on Mac or Linux.** Download and extract the [v0.8.5 ZIP](https://github.com/ReeceRRG12/PiNT-Hardware/archive/refs/tags/v0.8.5.zip). Run `bash setup.command --headless` in that folder. Enter your Pi username, or `username@wired-IP` if name resolution fails. The launcher uses two SSH sessions and installs the files in that folder.
 
 If the files are **already on the Pi**, run `bash install.sh` in their directory. Use a wired SSH session or a local console. The launcher and installer support the same mode flags. No Git client is required on the Pi.
 
 For future updates, run `sudo pint-update check` to compare the running app with the newest stable GitHub tag. Run `sudo pint-update install` to install a newer compatible app. If the installer, dependencies or system configuration have changed, use the new release's full installer. Updates require internet access.
 
-The full installer builds a fresh virtual environment, keeps the previous working release, preserves the hotspot password and saves changed PiNT configuration under `/var/backups/pint/`. If a service check fails, setup attempts to restore the previous application, configuration and the two global ARP settings used by the hotspot. Package changes, accounts and radio settings are outside that rollback. The optional kiosk installs after the web setup succeeds.
+The full installer builds a fresh virtual environment, keeps the previous working release, preserves the hotspot password and saves changed PiNT configuration under `/var/backups/pint/`. If a service check fails or setup cannot record a successful installation, it attempts to restore the previous application, configuration and the two global ARP settings used by the hotspot. Package changes, accounts and radio settings are outside that rollback. The optional kiosk installs after the web setup succeeds.
 
 Run `sudo pint-update rollback` to swap back to the retained app and its Python environment without internet access. A first installation has no previous build. Both `pint-update install` and `pint-update rollback` check the running app after switching and attempt recovery on failure. They leave hotspot settings and display calibration in place. Reload open dashboard pages after switching versions.
 
@@ -141,7 +141,7 @@ The phone dashboard at `/` and the Pi's local `/kiosk` view share the same readi
 | mDNS | Announced services and resolved IPv4 addresses. One device can have several services. |
 | DHCP | Current wired lease options in passive mode, or an offer in active mode |
 
-The header shows the link and discovery mode. Tap the refresh icon to read the latest snapshot. All panels update together every three seconds. Moving the cable clears the discovery session, the wired lease and any outstanding DHCP results. The traffic chart shows up to 60 seconds on a shared scale. Connection counters start when the monitor first sees link up and reset on a cable change or service restart. Interface totals are cumulative. Unknown readings indicate unavailable data or a counter reset. A switch must advertise LLDP or CDP for neighbours to appear.
+The header shows the link and discovery mode. Tap the refresh icon to read the latest snapshot. All panels update together every three seconds. Moving the cable clears the discovery session, the wired lease and any outstanding DHCP results. The traffic chart shows samples from the past 60 seconds on a shared scale. Its count can fall if the monitor misses a reading. Connection counters start when the monitor first sees link up and reset on a cable change or service restart. Interface totals are cumulative. Unknown readings indicate unavailable data or a counter reset. A switch must advertise LLDP or CDP for neighbours to appear.
 
 **Passive is the initial default.** PiNT listens for announcements and reads the current lease. Raspberry Pi OS still sends ordinary traffic, including DHCP. On a network where you have permission, add `--active` at installation to send periodic mDNS queries and a DHCP DISCOVER using the Pi's own Ethernet MAC. PiNT waits for an offer and does not take out a second lease. If none arrives, it tries again after five seconds, then at longer intervals up to five minutes. Set `--passive` to switch back. Repeat installs preserve this choice when neither flag is supplied.
 
@@ -199,6 +199,16 @@ Open the private link printed by SSH on that computer within five minutes. Keep 
 - For connection problems, password recovery and logs see [troubleshooting](docs/troubleshooting.md). For local tests and simulated readings see [contributing](CONTRIBUTING.md).
 
 ## What's changed
+
+**v0.8.5** improves recovery after a failed installation and keeps readings tied to the current connection. [Use the full installer](#local-installation-and-updates), including from v0.8.4.
+
+- Setup attempts rollback if it cannot save the completion marker. It checks the precise hotspot address and retries incomplete monitor replies without printing their contents.
+- Gateway + DNS checks the connection again after Ping. If the monitor has detected a port change, the DNS lookup stops. Missing or conflicting NetworkManager state leaves the wired lease unknown.
+- Switch ignores LLDP records without a valid end marker. Full discovery tables reclaim expired entries before dropping a current switch or service.
+- The SSH and dashboard endpoint countdowns agree in the last second. Lease duration is unchanged. Traffic labels show the number of samples when the monitor falls behind.
+- Settings and the SSH update check explain when a full installation is needed.
+
+See the [v0.8.5 checks](docs/bench.md#v085-release-checks) for offline results and the remaining Pi tests.
 
 **v0.8.4** fixes three problems. [Use the full installer](#local-installation-and-updates) to upgrade from any earlier version.
 

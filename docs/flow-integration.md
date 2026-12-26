@@ -1,6 +1,6 @@
 # Managed Flow integration boundary
 
-No published Flow host schema, CLI, result examples, tests or trusted installed host were available in this checkout or local executable search. Treat the v0.1 design as planned. Only standard iPerf3 is selectable. A validated host file alone reports incompatible. No flags, pairing, API or network operations are inferred. The existing local backend selector rejects managed operation and never falls back to an open server.
+PiNT Hardware does not include a verified managed Flow host. The criteria below describe what the Hardware integration still needs. Only standard iPerf3 is selectable. A validated host file alone reports incompatible. No flags, pairing, API or network operations are inferred. The existing local backend selector rejects managed operation and never falls back to an open server.
 
 To enable it, obtain a supported Linux arm64 build with documented version and capability probes, a protected foreground or local control interface, controller identity and single-session approval semantics, permitted destination and port controls, group reservation and verified ownership, per-client readiness, disconnect, expiry and cancellation events. Verify those on the Pi, including loss of the controller and partial group startup. Keep approval secrets out of shared views, logs and reports.
 
