@@ -298,6 +298,15 @@ class InterfaceTests(unittest.TestCase):
                 data, _ = network.configuration()
                 self.assertIs(data["dhcp_enabled"], expected)
 
+    def test_missing_or_ambiguous_device_state_cannot_confirm_a_wired_lease(self):
+        for state in ("", "GENERAL.STATE:--", "GENERAL.STATE:100 (connected)\nGENERAL.STATE:70 (connecting)"):
+            output = LEASE.replace("GENERAL.STATE:100 (connected)", state)
+            with self.subTest(state=state), patch("pint.network._nmcli", return_value=output):
+                data, lease = network.configuration()
+                self.assertEqual(data["mac"], MAC)
+                self.assertEqual((data["ip"], data["gateway"], data["dns"], lease),
+                                 ("Unknown", "Unknown", [], {}))
+
     def test_activating_profile_does_not_echo_previous_lease(self):
         transitional = LEASE.replace("100 (connected)", "70 (connecting)")
         with patch("pint.network._nmcli", return_value=transitional):

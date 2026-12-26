@@ -190,12 +190,13 @@ def configuration():
         data["mac"] = fields["GENERAL.HWADDR"][0]
     # During activation NetworkManager can still report addresses for the
     # outgoing profile. Only an activated (100) profile owns a current lease.
-    if fields["GENERAL.STATE"]:
-        state = fields["GENERAL.STATE"][0].split()[0]
-        if state == "10":
-            return _unmanaged(data)
-        if state != "100":
-            return data, {}
+    if len(fields["GENERAL.STATE"]) != 1:
+        return data, {}
+    state = fields["GENERAL.STATE"][0].split()[0]
+    if state == "10":
+        return _unmanaged(data)
+    if state != "100":
+        return data, {}
     if fields["IP4.ADDRESS"]:
         address = IPv4Interface(fields["IP4.ADDRESS"][0])
         data["ip"] = str(address.ip)
