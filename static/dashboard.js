@@ -89,7 +89,9 @@ function traffic(panel, d, session) {
     const box = card(panel, '', 'traffic');
     const samples = session.samples;
     const head = element('div', 'card-head');
-    head.append(heading('Traffic'), element('small', '', samples.length ? 'Last ' + samples.length + 's' : ''));
+    // Sampling can pause. The snapshot has no timestamps for individual readings.
+    const count = samples.length === 1 ? '1 sample' : samples.length + ' samples';
+    head.append(heading('Traffic'), element('small', '', samples.length ? count : ''));
     const values = element('div', 'readings');
     values.append(reading('↓ RX', rate(d.rx_bps), 'green'), reading('↑ TX', rate(d.tx_bps), 'blue'));
     box.append(head, values);

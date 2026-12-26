@@ -168,6 +168,17 @@ test('Settings pages independently of the readings and adjusts to a resized view
     assert.equal(nodes.content.scrollTop, 256);
 });
 
+test('traffic labels count samples even when the monitor misses a reading', async () => {
+    const {api, refresh, show} = await dashboard();
+    assert.match(show('ip'), /Traffic 3 samples/);
+    api.session.samples.length = 1;
+    await refresh();
+    assert.match(show('interface'), /Traffic 1 sample /);
+    api.session.samples = [];
+    await refresh();
+    assert.doesNotMatch(show('ip'), /Traffic 0/);
+});
+
 test('missing readings never imply a static lease, zero errors or no throughput', async () => {
     const {show} = await dashboard();
     assert.match(show('ip'), /Addressing Unknown/);
