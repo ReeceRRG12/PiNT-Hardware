@@ -165,7 +165,8 @@ def execute(action, installer, releases):
         result = releases.check(version)
         print(f"Installed v{version}. Latest stable GitHub tag v{result['latest']}.")
         if result["available"]:
-            print("Run sudo pint-update install to apply the new version.")
+            print("Run sudo pint-update install to apply the update if compatible.")
+            print("If system files have changed, use the full installer over wired SSH.")
         return
 
     previous = retained(current)

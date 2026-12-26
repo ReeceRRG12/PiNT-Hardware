@@ -339,6 +339,7 @@ test('the public dashboard explains private changes without accepting passwords 
     assert.match(html, /ssh -t -o ExitOnForwardFailure=yes -L 127\.0\.0\.1:8765:127\.0\.0\.1:8765 admin@pint\.local sudo pint-hotspot/);
     assert.match(html, /ssh -t -o ExitOnForwardFailure=yes -L 127\.0\.0\.1:8765:127\.0\.0\.1:8765 admin@pint\.local sudo pint-display/);
     assert.doesNotMatch(html, /name="mode"|admin-display\.js/);
+    assert.match(html, /full installer over wired SSH/);
     for (const cmd of ['check', 'install', 'rollback']) assert.ok(html.includes('sudo pint-update ' + cmd));
 });
 

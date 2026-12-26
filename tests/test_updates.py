@@ -222,6 +222,14 @@ class UpdateTests(unittest.TestCase):
         self.remote.assert_not_called()
         self.assertEqual((self.root / "current").resolve(), self.active)
 
+    def test_check_describes_the_full_installer_fallback_before_compatibility_is_known(self):
+        with patch.object(releases, "latest", return_value=("0.7", SHA)), redirect_stdout(io.StringIO()) as out:
+            update.execute("check", install, releases)
+        self.assertIn("pint-update install", out.getvalue())
+        self.assertIn("full installer", out.getvalue())
+        self.remote.assert_not_called()
+        self.commands.assert_not_called()
+
     def test_require_matching_runtime_and_system_files(self):
         for changes in ({"requirements.txt": b"unexpected\n"}, {"installer/install.py": b"different"},
                         {"config/pint.service": None}, {"config/added": b"new"},
