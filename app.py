@@ -286,7 +286,9 @@ def _network_test(data):
             return jsonify(error="Ethernet changed. Check the target and try again."), 409
     else:
         try:
-            result = connectivity.run(before, data.get("hostname", "example.com"))
+            result = connectivity.run(before, data.get("hostname", "example.com"), current)
+        except RuntimeError:
+            return jsonify(error="Ethernet changed during the test. Run it again."), 409
         except ValueError:
             return jsonify(error="Enter a DNS name such as example.com, without an IP address or URL."), 400
     if not current():

@@ -3,10 +3,11 @@
 from pathlib import Path
 import subprocess
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import app
 from pint import support
+from pint.connectivity import run as run_connectivity
 
 
 ORIGIN = "http://192.168.50.1:5000"
@@ -75,6 +76,25 @@ class ActionTests(unittest.TestCase):
             self.assertEqual(response.status_code, 409)
             self.assertNotIn("hostname", response.json)
 
+    def test_combined_skips_dns_if_cable_moves_during_gateway_ping(self):
+        # Different ports can supply the same addresses. Check the generation too.
+        self.before["health"]["now"] = 100
+        self.before["interface"] = {"link": "up"}
+        self.before["ip"].update(gateway="192.0.2.1", dns=["192.0.2.2"])
+        self.run.side_effect = run_connectivity
+
+        def move_cable(address):
+            self.monitor.snapshot.return_value = {
+                **self.before, "health": {**self.before["health"], "generation": 3}}
+            return {"status": "timeout"}
+
+        with patch("pint.connectivity.time.time", return_value=100), \
+                patch("pint.connectivity._ping", side_effect=move_cable) as ping, \
+                patch("pint.connectivity._resolve", return_value={}) as dns:
+            self.assertEqual(self.post().status_code, 409)
+            ping.assert_called_once_with("192.0.2.1")
+            dns.assert_not_called()
+
     def test_busy_lock_and_per_action_cooldown(self):
         with app._action_lock:
             self.assertEqual(self.post().status_code, 429)
@@ -82,12 +102,12 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(response.json, self.run.return_value)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         self.assertEqual(self.post().status_code, 429)
-        self.run.assert_called_once_with(self.before, "example.com")
+        self.run.assert_called_once_with(self.before, "example.com", ANY)
         self.assertEqual(self.post("support").json, {"report": "local report"})
         self.report.assert_called_once_with(self.monitor.health.return_value)
         self.clock.return_value += 5
         self.assertEqual(self.post(data={"hostname": "test.example"}).status_code, 200)
-        self.run.assert_called_with(self.before, "test.example")
+        self.run.assert_called_with(self.before, "test.example", ANY)
 
     def test_snapshot_advertises_eligible_gateway_without_probing(self):
         for gateway in ("192.0.2.1", None):

@@ -205,7 +205,7 @@ def manual(snapshot, mode, target, current):
     return result
 
 
-def run(snapshot, hostname="example.com"):
+def run(snapshot, hostname="example.com", current=None):
     """Probe only destinations supplied by the monitor. Never use the OS resolver."""
     name = _hostname(hostname)
     wired = _wired(snapshot)
@@ -213,6 +213,9 @@ def run(snapshot, hostname="example.com"):
     gateway = _ipv4(snapshot["ip"].get("gateway"), wired) if wired else None
     server = _dns_server(snapshot, wired) if wired else None
     gateway_result = _ping(gateway)
+    # A new cable session can have the same address and start within five seconds.
+    if server and current is not None and not current():
+        raise RuntimeError(_STALE)
     if server and not 0 <= time.time() - snapshot["health"]["now"] <= 5:
         server = None
     return {"gateway": gateway_result, "dns": _resolve(server, source, name), "hostname": name}
