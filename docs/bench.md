@@ -1,5 +1,15 @@
 # PiNT bench checklist
 
+## v0.8.4 release checks
+
+On 26 December 2026 the macOS checks used Python 3.11 and 3.13. Each ran 229 tests with 228 passes and one skip for system iPerf3. All 26 dashboard tests and ShellCheck passed. The v0.8.3 updater accepted its own files and requested the full installer when given the v0.8.4 files.
+
+- Headless Chrome at 390 × 844 and 320 × 480 used simulated phone and kiosk readings. Ping and Traceroute cleared targets from an unnumbered port on unplug and on a quick move between samples. Targets typed while unplugged survived the next connection. Neither screen sent a test request.
+- Simulated LLDP and CDP capture used the real receive callback and a temporary carrier counter. Early adverts appeared only on the matching link, including after a fast replug. Withdrawal, expiry and a second cable change were checked.
+- The installer tests used temporary files in place of the two global ARP settings. Failed first installs, upgrades and partial hotspot starts exercised restoration. A separate change to a different value was preserved. A restore error did not prevent the other setting from being restored.
+
+**Physical testing is pending.** No Pi, touchscreen, real iPerf3 engine or live Linux network settings were used for these checks. Use a spare card for the [hardware checks](#hardware-checks) and [physical checks](#physical-checks).
+
 ## v0.8.3 release checks
 
 v0.8.3 changes only the version number, the pinned install commands and the documentation. The application, installer, configuration and tests are the same as v0.8.2, so the [v0.8.2 checks](#v082-release-checks) below still describe how the fixes were tested.
@@ -28,7 +38,7 @@ The built-in Chromium browser loaded the dashboard with simulated readings. A tr
 
 ## v0.8 wired endpoint acceptance
 
-The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8.3 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
+The [optional wired endpoint](flow.md) passed isolated Bookworm and Trixie ARM64 checks. The [working card baseline](#working-card-baseline-on-19-december-2026) covers the installed v0.7.1 tester. Next, use a spare card with v0.8.4 and optional stock iPerf3, starting at physical check 1 on independent power without Ethernet. Field use remains pending physical acceptance.
 
 ### Local evidence
 
@@ -215,6 +225,9 @@ After the phone test, new installs switched to three lowercase groups separated 
 | Port B | Move to another port. The first port's observations, graph and connection counters reset. Only new advertisements and options appear | Pending |
 | Missing services | Test a port without DHCP and a port without LLDP/CDP. The dashboard stays usable and shows unavailable or waiting states | Pending |
 | Quick cable move | With NetworkManager managing Ethernet, move the cable to a port on another VLAN in under six seconds. The previous address, gateway, DNS and lease options never appear on the new port | Pending |
+| Targets without DHCP | Enter Ping and Traceroute targets while linked on a port with no address. Move to a working port. Ping fills in its gateway and Traceroute is blank. Repeat with targets typed while unplugged and confirm both survive | Pending |
+| First switch advert | Compare a timed LLDP or CDP advert at link-up with the Switch tab. Check a quick replug with a different switch port. Confirm the new advert appears without waiting for a repeat and the previous port is absent | Pending |
+| Failed setup | On an isolated spare installation, record both global ARP settings before a controlled hotspot start failure. Verify the original values after rollback and confirm normal hotspot operation after a successful install | Pending |
 | Trunk port | Connect to a Cisco trunk with a native VLAN other than 1. CDP shows the switch, port and native VLAN. With two LLDP devices on one port, Overview keeps showing the same one | Pending |
 | Ping without replies | Ping an unused address, then a target that drops some requests. Each result shows three sent, with no reply or partial loss instead of a failed test | Pending |
 | Hotspot address on Ethernet | On an isolated switch where another device uses 192.168.50.1, capture ARP on Ethernet. Only that device answers | Pending |

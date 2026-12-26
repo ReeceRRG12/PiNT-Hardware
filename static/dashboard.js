@@ -419,10 +419,11 @@ function syncTest(next) {
     lastReadings = next;
     const wasReady = Boolean(last) && !unavailable(last);
     const ready = !unavailable(next);
-    const changed = !last || ready !== wasReady ||
+    const newSession = last && (next.health.link !== last.health.link ||
         next.health.instance !== last.health.instance ||
         next.health.generation !== last.health.generation ||
-        next.session.age_seconds < last.session.age_seconds ||
+        next.session.age_seconds < last.session.age_seconds);
+    const changed = !last || ready !== wasReady || newSession ||
         next.ip.ip !== last.ip.ip || next.ping_gateway !== last.ping_gateway;
     if (!changed && next.ip.dns?.join() === last.ip.dns?.join()) {
         testControls(next);
@@ -432,8 +433,11 @@ function syncTest(next) {
     testController = null;
     if (changed) {
         const ping = byId('ping-target');
-        // Targets from the previous port must go. Any typed since then are for the next one.
-        if (wasReady) ping.value = byId('trace-target').value = '';
+        // A connected port owns its targets even while waiting for DHCP.
+        // Targets typed while unplugged still belong to the next port.
+        if (wasReady || (newSession && last.health.link === 'up')) {
+            ping.value = byId('trace-target').value = '';
+        }
         ping.value ||= next.ping_gateway || '';
     }
     clearTest(next);

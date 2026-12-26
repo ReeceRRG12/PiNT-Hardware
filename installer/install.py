@@ -25,6 +25,8 @@ CHECK = Path("/usr/local/bin/pint-check")
 ADMIN = Path("/usr/local/sbin")
 PROFILE = Path("/etc/NetworkManager/system-connections/pint-hotspot.nmconnection")
 NM_CONF = Path("/etc/NetworkManager/conf.d/90-pint.conf")
+ARP_CONF = Path("/proc/sys/net/ipv4/conf/all")
+HOTSPOT_ARP = {"arp_ignore": 1, "arp_announce": 2}
 ENV = Path("/etc/pint/pint.env")
 SYSTEMD = Path("/etc/systemd/system")
 BACKUPS = Path("/var/backups/pint")
@@ -321,7 +323,47 @@ def stale_tools(files):
             if path not in files and (path.is_symlink() or not path.is_dir())]
 
 
+def restore_arp(previous):
+    """Undo only the live settings written by the hotspot, even after a partial start."""
+    for name, saved in previous.items():
+        path = ARP_CONF / name
+        try:
+            if saved != HOTSPOT_ARP[name] and int(path.read_text()) == HOTSPOT_ARP[name]:
+                path.write_text(f"{saved}\n")
+        except (OSError, ValueError) as exc:
+            say(f"Could not restore {name} to {saved}. {exc}", file=sys.stderr)
+
+
+def rollback(current, old, changes):
+    if old and current.resolve() != old:
+        # Cancel any queued restart of the failed unit before restoring its files.
+        run("systemctl", "stop", "pint-hotspot.service", check=False)
+    if not old:
+        run("systemctl", "stop", "pint-web.service", check=False)
+        run("systemctl", "disable", "--now", *UNITS, check=False)
+        if PROFILE in changes and PROFILE.exists():
+            run("nmcli", "connection", "down", "id", "pint-hotspot", check=False)
+        run("nft", "delete", "table", "inet", "pint", check=False)
+    for path, before in changes.items():
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            atomic_write(path, *before)
+    if old:
+        point_to(old)
+        # v0.4 releases predate the shared VERSION file.
+        start_services(old.name.split("-", 1)[0].removeprefix("v"))
+    else:
+        current.unlink(missing_ok=True)
+        run("systemctl", "daemon-reload")
+        run("nmcli", "general", "reload", "conf", check=False)
+        run("nmcli", "connection", "reload", check=False)
+
+
 def activate(release, files):
+    # Read both values before touching the running installation. These kernel
+    # settings survive a failed service start and are outside the file backup.
+    arp_before = {name: int((ARP_CONF / name).read_text()) for name in HOTSPOT_ARP}
     stop_endpoint()
     current = PREFIX / "current"
     old = current.resolve(strict=True) if current.is_symlink() else None
@@ -351,26 +393,11 @@ def activate(release, files):
         start_services()
     except BaseException:
         say("Setup failed. Restoring the previous PiNT configuration.", file=sys.stderr)
-        if not old:
-            run("systemctl", "stop", "pint-web.service", check=False)
-            run("systemctl", "disable", "--now", *UNITS, check=False)
-            if PROFILE in changes and PROFILE.exists():
-                run("nmcli", "connection", "down", "id", "pint-hotspot", check=False)
-            run("nft", "delete", "table", "inet", "pint", check=False)
-        for path, before in changes.items():
-            if before is None:
-                path.unlink(missing_ok=True)
-            else:
-                atomic_write(path, *before)
-        if old:
-            point_to(old)
-            # v0.4 releases predate the shared VERSION file.
-            start_services(old.name.split("-", 1)[0].removeprefix("v"))
-        else:
-            current.unlink(missing_ok=True)
-            run("systemctl", "daemon-reload")
-            run("nmcli", "general", "reload", "conf", check=False)
-            run("nmcli", "connection", "reload", check=False)
+        try:
+            rollback(current, old, changes)
+        finally:
+            # The restored unit can also set ARP when it restarts.
+            restore_arp(arp_before)
         raise
     # Keep the last successful build. Only prune releases marked by this installer.
     (release / ".pint-installed").touch()

@@ -2,8 +2,10 @@
 
 import socket
 import subprocess
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from scapy.all import BOOTP, DHCP, DNS, DNSRR, DNSRRSRV, Dot3, Ether, IP, LLC, SNAP, UDP
@@ -508,6 +510,63 @@ class MonitorTests(unittest.TestCase):
                 # Waits 5, 10 and 20 seconds after each failure, then 300 after an offer.
                 self.assertEqual(sent, [0, 15, 35, 65, 375, 390])
 
+    def capture_switch(self, kind, frame, counter):
+        # Use the real receive callback with a simulated kernel carrier counter.
+        with tempfile.TemporaryDirectory() as folder, patch.object(network, "_ROOT", Path(folder)):
+            if counter is not None:
+                (Path(folder) / "carrier_changes").write_text(str(counter))
+
+            def capture(**kwargs):
+                kwargs["started_callback"]()
+                kwargs["prn"](frame)
+
+            with patch("app.sniff", side_effect=capture), self.assertLogs("pint", "ERROR"):
+                self.monitor.listen(kind)
+
+    def test_first_switch_adverts_before_link_sample_are_kept_on_the_right_port(self):
+        for initial in (None, link("down", 2), link("up", 1)):
+            with self.subTest(initial=initial):
+                self.monitor = app.Monitor(active=False)
+                if initial:
+                    self.monitor.update_link(initial)
+                self.capture_switch("lldp", advertisement(), 3)
+                self.capture_switch("cdp", cdp(), 3)
+                self.assertEqual(self.monitor.snapshot()["neighbours"], [])
+                self.monitor.update_link(link("up", 3))
+                rows = self.monitor.snapshot()["neighbours"]
+                self.assertEqual([row["protocol"] for row in rows], ["LLDP", "CDP"])
+                self.monitor.update_link(link("up", 5))
+                self.assertEqual(self.monitor.snapshot()["neighbours"], [])
+
+    def test_early_adverts_cannot_cross_another_carrier_change(self):
+        self.capture_switch("lldp", advertisement(), 3)
+        self.monitor.update_link(link("up", 5))
+        self.assertEqual(self.monitor.snapshot()["neighbours"], [])
+        self.capture_switch("lldp", advertisement(), 7)
+        self.capture_switch("cdp", cdp(), 9)
+        self.monitor.update_link(link("up", 9))
+        self.assertEqual([row["protocol"] for row in self.monitor.snapshot()["neighbours"]], ["CDP"])
+
+    def test_early_adverts_survive_a_sample_already_in_progress(self):
+        self.monitor.discovery.ingest("lldp", advertisement())
+        sampling = link("down", 2)
+        self.capture_switch("cdp", cdp(), 3)
+        self.monitor.update_link(sampling)
+        self.assertEqual(self.monitor.snapshot()["neighbours"], [])
+        self.monitor.update_link(link("up", 3))
+        self.assertEqual([row["protocol"] for row in self.monitor.snapshot()["neighbours"]], ["CDP"])
+
+    def test_early_advert_withdrawal_expiry_and_missing_counter(self):
+        self.monitor.update_link(link("down", 2))
+        self.capture_switch("cdp", cdp(name=b"NoCounter"), None)
+        self.capture_switch("lldp", advertisement(), 3)
+        self.capture_switch("lldp", advertisement(ttl=0), 3)
+        with patch("time.monotonic", return_value=time.monotonic() - 10):
+            self.capture_switch("cdp", cdp(), 3)
+            self.capture_switch("lldp", advertisement(chassis=b"\x07Expired", ttl=1), 3)
+        self.monitor.update_link(link("up", 3))
+        self.assertEqual([row["protocol"] for row in self.monitor.snapshot()["neighbours"]], ["CDP"])
+
     def test_health_tracks_socket_readiness_and_failure(self):
         self.monitor.update_link(link("down"))
         self.monitor.listeners.update(cdp="running", mdns="running")
@@ -520,7 +579,8 @@ class MonitorTests(unittest.TestCase):
             self.monitor.update_link(link())
             kwargs["prn"](advertisement())
 
-        with patch("app.sniff", side_effect=capture), self.assertLogs("pint", "ERROR"):
+        with patch("app.sniff", side_effect=capture), patch("pint.network.carrier_changes", return_value=1), \
+                self.assertLogs("pint", "ERROR"):
             self.monitor.listen("lldp")
         self.assertEqual(len(self.monitor.discovery.list_neighbours()), 1)
         self.assertEqual(self.monitor.health()["listeners"]["lldp"], "error")

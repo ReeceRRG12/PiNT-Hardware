@@ -665,6 +665,38 @@ test('targets typed while unplugged survive until the next port, then clear when
     assert.equal(nodes['ping-target'].value, '198.51.100.1');
 });
 
+test('a port without an address cannot pass its Ping or Trace targets to another port', async () => {
+    for (const transition of ['unplug', 'fast move', 'restart', 'same port']) {
+        const {api, nodes, refresh, posts} = await dashboard();
+        api.ip.ip = 'Unknown';
+        api.ping_gateway = null;
+        api.health.generation++;
+        await refresh();
+        for (const id of ['ping-target', 'trace-target']) {
+            nodes[id].value = '192.0.2.50';
+            nodes[id].input();
+        }
+        await refresh();
+        if (transition === 'unplug') {
+            api.health.link = 'down';
+            api.health.generation++;
+            await refresh();
+            assert.equal(nodes['ping-target'].value, '');
+            assert.equal(nodes['trace-target'].value, '');
+            api.health.link = 'up';
+        }
+        if (transition === 'restart') api.health.instance = 'restarted';
+        if (transition === 'fast move' || transition === 'unplug') api.health.generation++;
+        api.ip.ip = '198.51.100.20';
+        api.ping_gateway = '198.51.100.1';
+        await refresh();
+        const same = transition === 'same port';
+        assert.equal(nodes['ping-target'].value, same ? '192.0.2.50' : api.ping_gateway, transition);
+        assert.equal(nodes['trace-target'].value, same ? '192.0.2.50' : '', transition);
+        assert.deepEqual(posts, []);
+    }
+});
+
 test('late results after a cable change cannot replace current results', async () => {
     const {nodes, actions, posts, refresh, api} = await dashboard();
     nodes['tool-combined'].click();

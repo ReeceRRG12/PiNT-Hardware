@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tarfile
 import tempfile
@@ -23,10 +24,16 @@ class InstallerTests(unittest.TestCase):
         self.root = Path(work.name).resolve()
         locations = dict(PREFIX="opt/pint", PROFILE="etc/nm/pint-hotspot.nmconnection",
                          NM_CONF="etc/nm/conf.d/90-pint.conf",
+                         ARP_CONF="proc/sys/net/ipv4/conf/all",
                          ENV="etc/pint/pint.env", SYSTEMD="etc/systemd/system",
                          BACKUPS="var/backups/pint", CHECK="usr/local/bin/pint-check", ADMIN="usr/local/sbin")
         for name, item in locations.items():
             self.override(name, self.root / item)
+        setup.ARP_CONF.mkdir(parents=True)
+        self.ignore = setup.ARP_CONF / "arp_ignore"
+        self.announce = setup.ARP_CONF / "arp_announce"
+        self.ignore.write_text("2\n")
+        self.announce.write_text("1\n")
         self.run = self.override("run", Mock())
         self.ready = self.override("wait_for_monitor", Mock())
         self.hotspot = self.override("wait_for_hotspot", Mock())
@@ -152,6 +159,79 @@ class InstallerTests(unittest.TestCase):
         for path, (content, _) in initial.items():
             self.assertEqual(path.read_text(), content)
         self.assertEqual(self.ready.call_count, 3)
+
+    def start_hotspot(self, *args, **kwargs):
+        if args == ("systemctl", "restart", "pint-hotspot.service"):
+            # Apply the unit's actual sysctl values to the temporary proc tree.
+            unit = (setup.SYSTEMD / "pint-hotspot.service").read_text()
+            for name, value in re.findall(r"net\.ipv4\.conf\.all\.(arp_\w+)=(\d+)", unit):
+                (setup.ARP_CONF / name).write_text(value + "\n")
+
+    def test_failed_first_install_and_upgrade_restore_both_arp_settings(self):
+        self.run.side_effect = self.start_hotspot
+        for upgrade in (False, True):
+            with self.subTest(upgrade=upgrade), redirect_stderr(io.StringIO()):
+                if upgrade:
+                    old = setup.stage_release()
+                    setup.activate(old, setup.render_config(False)[0])
+                    self.assertEqual((self.ignore.read_text(), self.announce.read_text()), ("1\n", "2\n"))
+                    # The previous unit writes ARP again when rollback restarts it.
+                    self.ignore.write_text("2\n")
+                    self.announce.write_text("1\n")
+                self.hotspot.side_effect = [RuntimeError("late failure"), None]
+                with self.assertRaisesRegex(RuntimeError, "late failure"):
+                    setup.activate(setup.stage_release(), setup.render_config(False)[0])
+                self.assertEqual((self.ignore.read_text(), self.announce.read_text()), ("2\n", "1\n"))
+                if upgrade:
+                    self.assertEqual((setup.PREFIX / "current").resolve(), old)
+
+    def test_arp_restored_even_if_older_service_fails_to_recover(self):
+        old = setup.PREFIX / "releases/v0.8.1-original"
+        old.mkdir(parents=True)
+        setup.point_to(old)
+        unit = setup.SYSTEMD / "pint-hotspot.service"
+        setup.atomic_write(unit, "[Service]\n", 0o644)  # No ARP writes before v0.8.2.
+        self.ignore.write_text("0\n")
+        self.announce.write_text("0\n")
+        self.run.side_effect = self.start_hotspot
+        self.hotspot.side_effect = [RuntimeError("new failed"), RuntimeError("old failed")]
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, "old failed"):
+            setup.activate(setup.stage_release(), setup.render_config(False)[0])
+        self.assertEqual(unit.read_text(), "[Service]\n")
+        self.assertEqual((self.ignore.read_text(), self.announce.read_text()), ("0\n", "0\n"))
+
+    def test_partial_hotspot_start_and_independent_arp_change(self):
+        def fail(*args, **kwargs):
+            if args == ("systemctl", "restart", "pint-hotspot.service"):
+                self.ignore.write_text("1\n")
+                self.announce.write_text("0\n")  # A different setting from PiNT's.
+                raise RuntimeError("hotspot start failed")
+
+        self.run.side_effect = fail
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, "hotspot start failed"):
+            setup.activate(setup.stage_release(), setup.render_config(False)[0])
+        self.assertEqual((self.ignore.read_text(), self.announce.read_text()), ("2\n", "0\n"))
+
+    def test_unreadable_arp_setting_stops_before_switch(self):
+        self.announce.unlink()
+        with self.assertRaises(OSError):
+            setup.activate(setup.stage_release(), setup.render_config(False)[0])
+        self.assertFalse((setup.PREFIX / "current").is_symlink())
+        self.assertFalse(setup.PROFILE.exists())
+        self.hotspot.assert_not_called()
+
+    def test_arp_restore_error_does_not_hide_failure_or_skip_other_setting(self):
+        def fail():
+            self.ignore.unlink()
+            raise RuntimeError("late failure")
+
+        self.run.side_effect = self.start_hotspot
+        self.hotspot.side_effect = fail
+        with redirect_stderr(io.StringIO()) as errors, self.assertRaisesRegex(RuntimeError, "late failure"):
+            setup.activate(setup.stage_release(), setup.render_config(False)[0])
+        self.assertIn("arp_ignore", errors.getvalue())
+        self.assertEqual(self.announce.read_text(), "1\n")
+        self.assertFalse(setup.PROFILE.exists())
 
     def test_ethernet_settings_are_loaded_and_removed_again_on_failure(self):
         files, _ = setup.render_config(False)

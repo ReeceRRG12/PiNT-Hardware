@@ -17,6 +17,8 @@ If the setup LAN overlaps `192.168.50.0/24`, use another setup LAN. The installe
 
 ## Setup stopped
 
+If setup reports that it could not restore `arp_ignore` or `arp_announce`, check the live values with `sysctl net.ipv4.conf.all.arp_ignore net.ipv4.conf.all.arp_announce`. Compare them with the previous values in the warning before retrying. These settings affect all interfaces.
+
 Read the first error above the final message. The installer needs working DNS, correct time and internet access to retrieve packages. For this release use a clean Pi 4 card with Raspberry Pi OS Lite 64-bit. Skip the desktop image and any card already configured with hostapd or a second DHCP client.
 
 The following commands run **on the Pi**. The installer may remove the new service definitions after a failed first start. Earlier logs should still be available in the journal.
@@ -53,6 +55,8 @@ sudo grep '^psk=' /etc/NetworkManager/system-connections/pint-hotspot.nmconnecti
 ```
 
 ## Private settings and updates
+
+To upgrade to v0.8.4, use the [full installer](../README.md#local-installation-and-updates) over wired SSH. The request for a full installation is expected even on v0.8.3.
 
 The v0.6 password link opens on the computer that started the SSH tunnel. Keep SSH open and use the full link once within five minutes. If the page expired, start the command again. If port 8765 is busy, close the previous session first. An unsuccessful restart triggers an attempt to restore the original Wi-Fi profile. Use wired SSH to run `pint-check` and confirm the hotspot is back before reconnecting the phone. Never share the link or screenshot it.
 

@@ -23,6 +23,10 @@ def _read(name, convert=str):
         return None
 
 
+def carrier_changes():
+    return _read("carrier_changes", int)
+
+
 def sample():
     state = _read("operstate")
     speed = _read("speed", int)
@@ -31,7 +35,7 @@ def sample():
         "link": state if state in ("up", "down") else "unknown",
         "speed_mbps": speed if speed and speed > 0 and state == "up" else None,
         "duplex": duplex if state == "up" and duplex in ("full", "half") else None,
-        "carrier_changes": _read("carrier_changes", int),
+        "carrier_changes": carrier_changes(),
         "sample_time": time.monotonic(),
     }
     for side in ("rx", "tx"):

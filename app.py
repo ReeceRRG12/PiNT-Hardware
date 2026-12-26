@@ -42,6 +42,7 @@ class Monitor:
         self.session = network.LinkSession()
         self.ip = network.empty_config()
         self.discovery = Discovery()
+        self.pending_adverts = None
         self.dhcp = _result("waiting" if active else "passive")
         self.config_status = "starting"
         self.next_config = self.next_dhcp = self.next_mdns = 0
@@ -58,6 +59,14 @@ class Monitor:
                 self.session = network.LinkSession()
                 self.ip = network.empty_config()
                 self.discovery = Discovery()
+                if self.pending_adverts is not None:
+                    carrier, adverts = self.pending_adverts
+                    observed = sample["carrier_changes"]
+                    if self.link == "up" and observed == carrier:
+                        self.discovery = adverts
+                        self.pending_adverts = None
+                    elif observed is not None and observed > carrier:
+                        self.pending_adverts = None
                 self.config_status = "starting" if self.link == "up" else "no-link"
                 self.dhcp = _result("waiting" if self.active else "passive")
                 if self.link != "up":
@@ -138,6 +147,17 @@ class Monitor:
                         delay, self.dhcp_retry = self.dhcp_retry, min(self.dhcp_retry * 2, DHCP_INTERVAL)
                     self.next_dhcp = time.monotonic() + delay
 
+    def _discovery_locked(self, kind):
+        """Keep early switch adverts separate until the sampler confirms their cable session."""
+        if kind in ("lldp", "cdp"):
+            carrier = network.carrier_changes()
+            if carrier is not None and (self.link != "up" or carrier != self.interface.get("carrier_changes")):
+                # One bounded table, parsed on arrival so TTLs and withdrawals still apply.
+                if self.pending_adverts is None or self.pending_adverts[0] != carrier:
+                    self.pending_adverts = carrier, Discovery()
+                return self.pending_adverts[1]
+        return self.discovery if self.link == "up" else None
+
     def listen(self, kind):
         def ready():
             with self.lock:
@@ -145,9 +165,10 @@ class Monitor:
 
         def receive(packet):
             with self.lock:
-                if self.link == "up":
+                discovery = self._discovery_locked(kind)
+                if discovery is not None:
                     try:
-                        self.discovery.ingest(kind, packet)
+                        discovery.ingest(kind, packet)
                     except (AttributeError, IndexError, TypeError, ValueError):
                         LOG.debug("Ignoring invalid %s advertisement", kind, exc_info=True)
 

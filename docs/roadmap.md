@@ -1,5 +1,9 @@
 # PiNT Hardware roadmap
 
+## v0.8.4
+
+Link clears targets when leaving a port that never got an IP address. Switch keeps early LLDP and CDP adverts for the correct connection. The installer restores the hotspot's global ARP settings if activation fails. Use the [full installer](../README.md#local-installation-and-updates) to upgrade, including from v0.8.3. The [release checks](bench.md#v084-release-checks) list what still needs a Pi.
+
 ## v0.8.3
 
 The same software as v0.8.2 with a new version number, and the first version with a GitHub release page. The [release checks](bench.md#v083-release-checks) list what still needs a Pi.
