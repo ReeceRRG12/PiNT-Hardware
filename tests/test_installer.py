@@ -525,6 +525,21 @@ class ReadinessTests(unittest.TestCase):
 
     @patch.object(setup.time, "sleep")
     @patch.object(setup, "build_opener")
+    def test_invalid_monitor_readings_retry_without_echoing_response_data(self, opener, sleep):
+        ready = {"version": setup.VERSION, "status": "ok",
+                 "listeners": dict.fromkeys(("lldp", "cdp", "mdns"), "running")}
+        incomplete = {**ready, "listeners": None}
+        client = opener.return_value
+        client.open.side_effect = [io.BytesIO(json.dumps(reply).encode()) for reply in ([], incomplete, ready)]
+        setup.wait_for_monitor()
+        self.assertEqual(sleep.call_count, 2)
+        client.open.side_effect = lambda *a, **kw: io.BytesIO(b'{"status": "starting", "name": "private detail"}')
+        with self.assertRaisesRegex(RuntimeError, "Monitor did not become ready") as failure:
+            setup.wait_for_monitor()
+        self.assertNotIn("private detail", str(failure.exception))
+
+    @patch.object(setup.time, "sleep")
+    @patch.object(setup, "build_opener")
     def test_a_live_http_server_is_not_enough(self, opener, sleep):
         stats = {"listeners": dict.fromkeys(("lldp", "cdp", "mdns"), "running"),
                  "version": setup.VERSION, "link": "down", "status": "ok"}

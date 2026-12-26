@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+from http.client import HTTPException
 import ipaddress
 import json
 import os
@@ -266,14 +267,18 @@ def wait_for_monitor(version=VERSION):
     for _ in range(30):
         try:
             with client.open("http://127.0.0.1:5000/api/health", timeout=2) as response:
-                data = json.load(response)
-            last = data
-            if (data.get("status") == "ok" and data.get("version") == version
-                    and all(data.get("listeners", {}).get(name) == "running"
-                            for name in ("lldp", "cdp", "mdns"))):
+                data = json.loads(response.read(16384))
+            if not isinstance(data, dict) or not isinstance(data.get("listeners"), dict):
+                last = "incomplete health response"
+            elif data.get("version") != version:
+                last = "unexpected monitor version"
+            elif (data.get("status") != "ok" or
+                  any(data["listeners"].get(name) != "running" for name in ("lldp", "cdp", "mdns"))):
+                last = "monitor or listeners not ready"
+            else:
                 return
-        except (OSError, ValueError) as exc:
-            last = str(exc)
+        except (OSError, HTTPException, ValueError, RecursionError):
+            last = "unavailable or invalid health response"
         time.sleep(1)
     raise RuntimeError(f"Monitor did not become ready ({last}). Check journalctl -u pint.")
 
