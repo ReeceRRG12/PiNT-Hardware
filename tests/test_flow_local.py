@@ -111,6 +111,18 @@ class LocalTests(unittest.TestCase):
             data = flow.diagnostics(dict(state="listening"))
             self.assertEqual((data["ownership"], data["isolation"]), ("stale", "stale"))
 
+    def test_status_uses_the_actual_deadline_even_in_the_last_second(self):
+        record = dict(local.observe()[0], deadline=200)
+        self.running.return_value = True
+        with patch("time.monotonic", return_value=199.25) as clock:
+            local.publish(record, "listening")
+            for now, expected in ((199.25, ("listening", 1)), (200, ("interrupted", None)),
+                                  (199, ("interrupted", None))):  # Future heartbeat.
+                clock.return_value = now
+                for source, reading in (("dashboard", public.status(self.snapshot)), ("SSH", flow.status(ENGINE))):
+                    with self.subTest(now=now, source=source):
+                        self.assertEqual((reading["state"], reading.get("remaining")), expected)
+
     def test_idle_state_and_stale_heartbeat(self):
         for state in ("missing", "incompatible", "ready"):
             flow.status(dict(ENGINE, state=state))

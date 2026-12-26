@@ -4,6 +4,7 @@
 import argparse
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -38,9 +39,10 @@ def control(action):
 def status(info):
     if running():
         data = local.read("status.json")
-        if data["state"] not in LIVE or time.monotonic() - data["stamp"] > 6:
+        now = time.monotonic()
+        if data["state"] not in LIVE or not 0 <= now - data["stamp"] <= 6 or now >= data["deadline"]:
             return dict(state="interrupted", warning="Stale supervisor. Run sudo pint-flow stop.")
-        return dict(data, remaining=max(0, int(data["deadline"] - time.monotonic())))
+        return dict(data, remaining=math.ceil(data["deadline"] - now))
     binding, _ = local.observe()
     state = info["state"] if binding["state"] == "ready" else binding["state"]
     warning = binding.get("warning", GUIDANCE.get(state))

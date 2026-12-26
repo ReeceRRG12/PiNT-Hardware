@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 import json
+import math
 from pathlib import Path
 from threading import Lock
 import time
@@ -28,7 +29,7 @@ def status(snapshot):
                 and health.get("link") == "up")
         age = now - float(data["stamp"])
         if data["state"] in LIVE:
-            remaining = int(float(data["deadline"]) - now)
+            remaining = math.ceil(float(data["deadline"]) - now)
             if not same or not 0 <= age <= 6 or remaining <= 0:
                 return dict(idle, state="interrupted", warning="Status lost. Check sudo pint-flow status.")
             data["remaining"] = remaining
