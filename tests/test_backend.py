@@ -1,5 +1,6 @@
 """Offline regression tests. No listener, HTTP server or diagnostic sends run here."""
 
+import random
 import socket
 import subprocess
 import tempfile
@@ -129,6 +130,24 @@ class DiscoveryTests(unittest.TestCase):
         self.discovery.ingest("mdns", DNS(qr=0, an=[self.ptr]))
         self.assertEqual(self.discovery.list_neighbours(), [])
         self.assertEqual(self.discovery.list_services(), [])
+
+    def test_incomplete_advertisement_cannot_replace_or_withdraw_a_port(self):
+        rng = random.Random(845)
+        for _ in range(16):
+            port = f"Étage-{rng.randrange(10000)}".encode()
+            vlan = rng.randint(1, 4094)
+            cache = Discovery()
+            frame = advertisement(port=port, vlan=vlan)
+            cache.ingest("lldp", frame + bytes(8))  # Valid Ethernet padding.
+            update = advertisement(port=port, vlan=vlan % 4094 + 1)
+            for candidate in (update, advertisement(port=port, ttl=0)):
+                for end in range(len(candidate)):
+                    cache.ingest("lldp", candidate[:end])
+                cache.ingest("lldp", candidate[:-2] + tlv(0, b"bad"))
+                row, = cache.list_neighbours()
+                self.assertEqual((row["port_id"], row.get("vlan_id")), (port.decode(), vlan))
+            cache.ingest("lldp", advertisement(port=port, ttl=0))
+            self.assertEqual(cache.list_neighbours(), [])
 
     def test_vlan_tags_do_not_hide_a_switch(self):
         # Scapy puts back the tag that Linux removed. CDP from a trunk whose native
