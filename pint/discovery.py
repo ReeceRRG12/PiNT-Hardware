@@ -151,6 +151,7 @@ class _Records:
     def __init__(self, limit):
         self.limit = limit
         self.records = {}
+        self.next_expiry = float("inf")
         self.arrivals = count()
 
     def put(self, key, value, ttl, hold=0):
@@ -161,17 +162,24 @@ class _Records:
             return
         if known and known.expires <= now:
             known = None
+        # The dashboard may not be polling. Scan a full table only when space
+        # could have become available since the previous expiry pass.
+        if len(self.records) >= self.limit and self.next_expiry <= now:
+            self.expire(now)
         if len(self.records) >= self.limit:
             del self.records[next(iter(self.records))]
         expires = now + max(ttl, hold)
         if hold and known:
             expires = max(expires, known.expires)
+        self.next_expiry = min(self.next_expiry, expires)
         order = known.order if known else next(self.arrivals)
         self.records[key] = _Record(expires, now, time.time(), value, order)
 
     def expire(self, now):
-        for key in [k for k, record in self.records.items() if record.expires <= now]:
-            del self.records[key]
+        if self.next_expiry <= now:
+            for key in [k for k, record in self.records.items() if record.expires <= now]:
+                del self.records[key]
+            self.next_expiry = min((r.expires for r in self.records.values()), default=float("inf"))
 
     def get(self, key):
         record = self.records.get(key)

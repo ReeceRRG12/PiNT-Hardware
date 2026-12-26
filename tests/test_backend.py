@@ -196,6 +196,17 @@ class DiscoveryTests(unittest.TestCase):
             records.put(key, {"key": key}, 60)
         self.assertEqual([row["key"] for row in records.rows(time.monotonic())], ["first", "third"])
 
+    def test_full_table_reclaims_expired_rows_before_dropping_live_ones(self):
+        records = _Records(2)
+        with patch("time.monotonic", return_value=100) as clock:
+            records.put("switch", {"key": "switch"}, 120)
+            records.put("phone", {"key": "phone"}, 1)
+            clock.return_value += 1
+            # A new advert can arrive before the next dashboard request expires old rows.
+            records.put("speaker", {"key": "speaker"}, 60)
+            records.expire(clock.return_value)
+            self.assertEqual([row["key"] for row in records.rows(clock.return_value)], ["switch", "speaker"])
+
     def test_mdns_multiple_additional_records_and_late_address(self):
         for packets in (
             [dns(self.ptr, extra=[self.srv, self.address])],
