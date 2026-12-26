@@ -391,6 +391,8 @@ def activate(release, files):
                 atomic_write(path, *wanted[path])
         point_to(release)
         start_services()
+        # The updater requires this marker. An unmarked build cannot be kept.
+        (release / ".pint-installed").touch(exist_ok=False)
     except BaseException:
         say("Setup failed. Restoring the previous PiNT configuration.", file=sys.stderr)
         try:
@@ -400,7 +402,6 @@ def activate(release, files):
             restore_arp(arp_before)
         raise
     # Keep the last successful build. Only prune releases marked by this installer.
-    (release / ".pint-installed").touch()
     for directory in release.parent.glob("v*-*"):
         if (directory not in (old, release) and not directory.is_symlink()
                 and (directory / ".pint-installed").is_file()):

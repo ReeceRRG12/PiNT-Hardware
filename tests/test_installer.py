@@ -140,6 +140,20 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(path.read_text(), content)
         self.assertEqual(self.ready.call_count, 3)
 
+    def test_failed_completion_marker_rolls_back_the_switch(self):
+        old = setup.stage_release()
+        setup.activate(old, setup.render_config(False)[0])
+        new = setup.stage_release()
+        with patch.object(Path, "touch", side_effect=OSError("marker failed")), \
+                redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(OSError, "marker failed"):
+                setup.activate(new, setup.render_config(True)[0])
+        self.assertEqual((setup.PREFIX / "current").resolve(), old)
+        self.assertTrue((old / ".pint-installed").is_file())
+        self.assertFalse((new / ".pint-installed").exists())
+        self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=0\n")
+        self.assertEqual(self.ready.call_count, 3)
+
     def test_closed_terminal_does_not_stop_a_rollback(self):
         initial, _ = setup.render_config(False)
         old = setup.stage_release()
