@@ -396,6 +396,31 @@ class InstallerTests(unittest.TestCase):
                 setup.preflight(setup.arguments(["--headless"]))
             services.remove(service)
 
+    def test_firewall_reload_keeps_local_rules_and_includes_pint_once(self):
+        self.simulate_pi("trixie")
+        config = self.root / "etc/nftables.conf"
+        original = "flush ruleset\ntable inet local_filter {}"
+        setup.atomic_write(config, original, 0o640)
+        include = 'include "/etc/pint/firewall.nft"'
+        for _ in range(2):
+            setup.output.side_effect = ["arm64", "[]"]
+            with redirect_stdout(io.StringIO()):
+                setup.install(setup.arguments(["--headless"]))
+            self.assertEqual(config.read_text(), original + "\n" + include + "\n")
+            self.assertEqual(config.stat().st_mode & 0o777, 0o640)
+        self.run.assert_any_call("nft", "--check", "--file", config)
+
+    def test_failed_switch_restores_the_original_firewall_file(self):
+        self.simulate_pi("trixie")
+        config = self.root / "etc/nftables.conf"
+        original = "flush ruleset\n# locally managed\n"
+        setup.atomic_write(config, original, 0o600)
+        self.hotspot.side_effect = RuntimeError("late failure")
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(RuntimeError):
+            setup.install(setup.arguments(["--headless"]))
+        self.assertEqual(config.read_text(), original)
+        self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+
     def test_clean_install_in_passive_mode(self):
         self.simulate_pi("bookworm")
         args = setup.arguments(["--ssh-address", "192.0.2.15"])

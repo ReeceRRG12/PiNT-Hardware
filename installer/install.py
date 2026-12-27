@@ -201,6 +201,21 @@ def render_config(active):
     return files, password
 
 
+def include_firewall(files):
+    """Debian reloads /etc/nftables.conf, normally starting with flush ruleset."""
+    path = Path("/etc/nftables.conf")
+    if path.is_symlink():
+        raise ValueError(f"Refusing to replace symlink {path}.")
+    # Include the drops in the same transaction. A second ExecReload command
+    # would leave a window with no isolation while the hotspot is still up.
+    original = path.read_text() if path.exists() else ""
+    include = 'include "/etc/pint/firewall.nft"'
+    if include not in original.splitlines():
+        mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
+        separator = "\n" if original and not original.endswith("\n") else ""
+        files[path] = (original + separator + include + "\n", mode)
+
+
 def atomic_write(path, content, mode):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as handle:
@@ -396,6 +411,9 @@ def activate(release, files):
                 path.unlink()
             else:
                 atomic_write(path, *wanted[path])
+        firewall = Path("/etc/nftables.conf")
+        if firewall in changes:
+            run("nft", "--check", "--file", firewall)
         point_to(release)
         start_services()
         # The updater requires this marker. An unmarked build cannot be kept.
@@ -431,6 +449,7 @@ def install(args):
     if not (PREFIX / "current").exists() and run(
             "nft", "list", "table", "inet", "pint", check=False, capture=True).returncode == 0:
         raise ValueError("An existing nftables table named pint needs checking before installing.")
+    include_firewall(files)
     wifi_country()
     ensure_account()
     ensure_account("pint-endpoint")
