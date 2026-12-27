@@ -245,6 +245,35 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=0\n")
         self.assertEqual(conflict.read_text(), "unrelated\n")
 
+    def test_transient_boot_socket_conflict_retries_once_before_readiness(self):
+        restart = ("systemctl", "restart", "pint-web.socket")
+        failure = subprocess.CalledProcessError(1, restart)
+
+        def command(*args, **kwargs):
+            if args == restart:
+                raise failure
+
+        self.run.side_effect = command
+        setup.output.return_value = "resources"
+        with patch.object(setup.time, "sleep") as sleep:
+            setup.start_services()
+        sleep.assert_called_once()
+        self.run.assert_any_call("systemctl", "start", "pint-web.socket")
+        self.hotspot.assert_called_once_with()
+
+    def test_persistent_socket_conflict_still_fails_without_killing_an_owner(self):
+        def command(*args, **kwargs):
+            if args[-1] == "pint-web.socket" and args[1] in ("restart", "start"):
+                raise subprocess.CalledProcessError(1, args)
+
+        self.run.side_effect = command
+        setup.output.return_value = "resources"
+        with patch.object(setup.time, "sleep"), self.assertRaises(subprocess.CalledProcessError):
+            setup.start_services()
+        attempts = [call.args[1] for call in self.run.call_args_list if call.args[-1] == "pint-web.socket"]
+        self.assertEqual(attempts, ["restart", "start"])
+        self.hotspot.assert_not_called()
+
     def test_failed_completion_marker_rolls_back_the_switch(self):
         old = setup.stage_release()
         setup.activate(old, setup.render_config(False)[0])

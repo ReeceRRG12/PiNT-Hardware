@@ -327,7 +327,16 @@ def start_services(version=VERSION):
     run("nmcli", "connection", "load", PROFILE)
     run("systemctl", "restart", "pint-hotspot.service")
     run("systemctl", "stop", "pint-web.service")
-    run("systemctl", "restart", "pint-web.socket")
+    try:
+        run("systemctl", "restart", "pint-web.socket")
+    except subprocess.CalledProcessError:
+        # At boot a child of systemd can briefly hold the old listening socket
+        # until it execs. Allow one retry without displacing another owner.
+        if output("systemctl", "show", "-p", "Result", "--value", "pint-web.socket") != "resources":
+            raise
+        say("Dashboard socket busy at startup. Retrying once.")
+        time.sleep(5)
+        run("systemctl", "start", "pint-web.socket")
     for name in UNITS:
         run("systemctl", "is-active", "--quiet", name)
     wait_for_hotspot()
