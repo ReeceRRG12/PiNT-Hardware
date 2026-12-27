@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import hashlib
 from http.client import HTTPException
 import ipaddress
 import json
@@ -119,6 +120,7 @@ def preflight(args):
         if not shutil.which(binary):
             raise ValueError(f"{binary} is missing. Start with a fresh Raspberry Pi OS Lite image.")
     run("systemctl", "is-active", "--quiet", "NetworkManager.service")
+    recover_install()
     for service in ("hostapd", "dnsmasq", "eth0-dhcp"):
         if run("systemctl", "is-active", "--quiet", service, check=False).returncode == 0:
             if service == "eth0-dhcp" and can_keep_wired_service():
@@ -208,7 +210,7 @@ def include_firewall(files):
         raise ValueError(f"Refusing to replace symlink {path}.")
     # Include the drops in the same transaction. A second ExecReload command
     # would leave a window with no isolation while the hotspot is still up.
-    original = path.read_text() if path.exists() else ""
+    original = path.read_bytes().decode() if path.exists() else ""
     include = 'include "/etc/pint/firewall.nft"'
     if include not in original.splitlines():
         mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
@@ -223,6 +225,7 @@ def atomic_write(path, content, mode):
             handle.write(content)
             handle.flush()
             os.fchmod(handle.fileno(), mode)
+            os.fsync(handle.fileno())
             os.replace(handle.name, path)
         finally:
             Path(handle.name).unlink(missing_ok=True)
@@ -356,7 +359,97 @@ def restore_arp(previous):
             say(f"Could not restore {name} to {saved}. {exc}", file=sys.stderr)
 
 
-def rollback(current, old, changes):
+def sync_directory(path):
+    if platform.system() == "Linux":
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def saved_file(path, release):
+    # A hard link on the original filesystem needs no new data blocks to restore.
+    return path.with_name(f".{path.name}.{release.name}.previous")
+
+
+def read_entry(path):
+    if path.is_symlink():
+        raise ValueError(f"Refusing to replace symlink {path}.")
+    if not path.exists():
+        return None
+    return path.read_bytes().decode(), path.stat().st_mode & 0o777
+
+
+def digest(entry):
+    if entry is None:
+        return None
+    content, mode = entry
+    return f"{mode:o}:" + hashlib.sha256(content.encode()).hexdigest()
+
+
+def finish_switch(release, paths):
+    for path in paths:
+        saved_file(path, release).unlink(missing_ok=True)
+    saved_file(PREFIX / "current", release).unlink(missing_ok=True)
+    for folder in {path.parent for path in paths}:
+        if folder.exists():
+            sync_directory(folder)
+    (PREFIX / ".installing").unlink(missing_ok=True)
+    sync_directory(PREFIX)
+
+
+def recover_install():
+    """Recover only the switch recorded by this installer, under the install lock."""
+    pending = PREFIX / ".installing"
+    if not pending.exists():
+        return
+    for path in (PREFIX, pending):
+        info = path.lstat()
+        if path.is_symlink() or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise ValueError(f"Check ownership and permissions of {path} before recovery.")
+    if not pending.is_file() or pending.stat().st_mode & 0o077:
+        raise ValueError("The PiNT recovery record must be a private file.")
+    data = json.loads(pending.read_text())
+    releases = PREFIX / "releases"
+    release = releases / data["release"]
+    old = releases / data["old"] if data["old"] else None
+    current = PREFIX / "current"
+    for directory in (release, old):
+        if directory and (directory.parent != releases or not directory.name.startswith("v")
+                          or directory.is_symlink() or directory.resolve().parent != releases):
+            raise ValueError("Unexpected release path in interrupted setup.")
+    if old == release or (old and not old.is_dir()):
+        raise ValueError("Check the previous PiNT release before recovery.")
+    if current.exists() and not current.is_symlink():
+        raise ValueError("Check /opt/pint/current before recovery.")
+    if (current.resolve() if current.is_symlink() else None) not in (release, old):
+        raise ValueError("The active release changed after interrupted setup. Check /opt/pint.")
+    paths = {Path(name): values for name, values in data["files"].items()}
+    allowed = set(render_config(False)[0]) | {Path("/etc/nftables.conf")}
+    folders = {PREFIX / "tools" / name for name in ("config", "installer", "kiosk")}
+    if any(path not in allowed and path.parent not in folders for path in paths):
+        raise ValueError("Unexpected file in the PiNT recovery record.")
+    if (release / ".pint-installed").is_file():
+        finish_switch(release, paths)
+        return
+    changes = {}
+    for path, (before, after) in paths.items():
+        saved = saved_file(path, release)
+        actual = digest(read_entry(path))
+        if path.is_symlink() or saved.is_symlink() or actual not in (before, after):
+            raise ValueError(f"File changed since interrupted setup. Check {path}.")
+        if saved.exists() or (before is not None and actual != before):
+            if digest(read_entry(saved)) != before:
+                raise ValueError(f"Missing or changed original for {path}. Check the PiNT backup.")
+        changes[path] = before
+    say("Restoring the interrupted PiNT installation before retrying.")
+    rollback(current, old, changes, release)
+    if release.exists():
+        shutil.rmtree(release)
+
+
+def rollback(current, old, changes, release):
     if old and current.resolve() != old:
         # Cancel any queued restart of the failed unit before restoring its files.
         run("systemctl", "stop", "pint-hotspot.service", check=False)
@@ -370,9 +463,15 @@ def rollback(current, old, changes):
         if before is None:
             path.unlink(missing_ok=True)
         else:
-            atomic_write(path, *before)
+            saved = saved_file(path, release)
+            if saved.exists():
+                saved.replace(path)
     if old:
-        point_to(old)
+        if current.resolve() != old:
+            link = saved_file(current, release)
+            if not link.is_symlink() or link.resolve() != old:
+                raise ValueError("Check the previous PiNT release link before recovery.")
+            link.replace(current)
         # v0.4 releases predate the shared VERSION file.
         start_services(old.name.split("-", 1)[0].removeprefix("v"))
     else:
@@ -380,6 +479,7 @@ def rollback(current, old, changes):
         run("systemctl", "daemon-reload")
         run("nmcli", "general", "reload", "conf", check=False)
         run("nmcli", "connection", "reload", check=False)
+    finish_switch(release, changes)
 
 
 def activate(release, files):
@@ -394,9 +494,7 @@ def activate(release, files):
     # None marks a file to remove. Removals are backed up and rolled back too.
     wanted = {**files, **dict.fromkeys(stale_tools(files))}
     for path, new in wanted.items():
-        if path.is_symlink():
-            raise ValueError(f"Refusing to replace symlink {path}.")
-        before = (path.read_text(), path.stat().st_mode & 0o777) if path.exists() else None
+        before = read_entry(path)
         if before != new:
             changes[path] = before
             if before is not None:
@@ -405,7 +503,24 @@ def activate(release, files):
                 atomic_write(backup / target, before[0], 0o600)
     if backup.exists():
         say(f"Previous configuration saved in {backup}")
+    pending = PREFIX / ".installing"
+    if pending.exists() or pending.is_symlink():
+        raise ValueError("An interrupted PiNT installation needs recovery.")
+    for path in (*changes, current):
+        saved = saved_file(path, release)
+        if saved.is_symlink() or saved.exists():
+            raise ValueError(f"Refusing to overwrite {saved}.")
+    record = {"release": release.name, "old": old.name if old else None,
+              "files": {str(p): [digest(before), digest(wanted[p])] for p, before in changes.items()}}
+    atomic_write(pending, json.dumps(record), 0o600)
     try:
+        if old:
+            saved_file(current, release).symlink_to(old)
+        sync_directory(PREFIX)
+        for path, before in changes.items():
+            if before is not None:
+                saved_file(path, release).hardlink_to(path)
+                sync_directory(path.parent)
         for path in changes:
             if wanted[path] is None:
                 path.unlink()
@@ -414,18 +529,23 @@ def activate(release, files):
         firewall = Path("/etc/nftables.conf")
         if firewall in changes:
             run("nft", "--check", "--file", firewall)
+        for folder in {path.parent for path in changes}:
+            sync_directory(folder)
         point_to(release)
+        sync_directory(PREFIX)
         start_services()
         # The updater requires this marker. An unmarked build cannot be kept.
         (release / ".pint-installed").touch(exist_ok=False)
     except BaseException:
         say("Setup failed. Restoring the previous PiNT configuration.", file=sys.stderr)
         try:
-            rollback(current, old, changes)
+            rollback(current, old, changes, release)
         finally:
             # The restored unit can also set ARP when it restarts.
             restore_arp(arp_before)
         raise
+    sync_directory(release)
+    finish_switch(release, changes)
     # Keep the last successful build. Only prune releases marked by this installer.
     for directory in release.parent.glob("v*-*"):
         if (directory not in (old, release) and not directory.is_symlink()

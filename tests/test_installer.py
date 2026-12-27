@@ -140,6 +140,111 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(path.read_text(), content)
         self.assertEqual(self.ready.call_count, 3)
 
+    def test_out_of_space_mid_switch_restores_files_without_writing_new_copies(self):
+        first = setup.stage_release()
+        setup.activate(first, setup.render_config(False)[0])
+        tools = setup.PREFIX / "tools/installer"
+        changed = [tools / name for name in ("install.py", "update.py")]
+        original = {p: p.read_bytes() for p in changed}
+        files = setup.render_config(True)[0]
+        for path in changed:
+            del files[path]
+            files[path] = ("# replacement\n", 0o644)
+        write = setup.atomic_write
+        full = False
+
+        def fill_disk(path, *args):
+            nonlocal full
+            if path == changed[1]:
+                full = True
+            if full and path.is_relative_to(tools):
+                raise OSError(errno.ENOSPC, "disk full")
+            write(path, *args)
+
+        with patch.object(setup, "atomic_write", fill_disk), redirect_stderr(io.StringIO()), \
+                redirect_stdout(io.StringIO()), self.assertRaises(OSError) as failure:
+            setup.activate(setup.stage_release(), files)
+        self.assertEqual(failure.exception.errno, errno.ENOSPC)
+        self.assertTrue(full)
+        self.assertEqual({p: p.read_bytes() for p in changed}, original)
+        self.assertEqual((setup.PREFIX / "current").resolve(), first)
+        self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=0\n")
+
+    def test_interrupted_first_install_can_retry_after_profile_write(self):
+        release = setup.stage_release()
+        write = setup.atomic_write
+
+        def cut(path, *args):
+            write(path, *args)
+            if path == setup.PROFILE:
+                raise InterruptedError("power lost")
+
+        with patch.object(setup, "atomic_write", cut), patch.object(setup, "rollback", side_effect=SystemExit), \
+                redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            setup.activate(release, setup.render_config(False)[0])
+        self.assertTrue(setup.PROFILE.exists())
+        setup.recover_install()
+        self.simulate_pi("bookworm")
+        with redirect_stdout(io.StringIO()):
+            setup.install(setup.arguments(["--headless"]))
+        self.assertTrue((setup.PREFIX / "current/.pint-installed").exists())
+        self.assertFalse(release.exists())
+
+    def test_interrupted_upgrade_preserves_old_settings_and_rollback_target(self):
+        old = setup.stage_release()
+        setup.activate(old, setup.render_config(True)[0])
+        candidate = setup.stage_release()
+        with patch.object(setup, "start_services", side_effect=InterruptedError), \
+                patch.object(setup, "rollback", side_effect=SystemExit), redirect_stderr(io.StringIO()), \
+                redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            setup.activate(candidate, setup.render_config(False)[0])
+        self.assertEqual((setup.PREFIX / "current").resolve(), candidate)
+        setup.recover_install()
+        self.simulate_pi("trixie")
+        with redirect_stdout(io.StringIO()):
+            setup.install(setup.arguments(["--headless"]))
+        self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=1\n")
+        self.assertFalse(candidate.exists())
+        self.assertTrue((old / ".pint-installed").is_file())
+
+    def test_recovery_refuses_a_changed_file_or_permission(self):
+        release = setup.stage_release()
+        with patch.object(setup, "start_services", side_effect=InterruptedError), \
+                patch.object(setup, "rollback", side_effect=SystemExit), redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            setup.activate(release, setup.render_config(False)[0])
+        pending = setup.PREFIX / ".installing"
+        self.assertEqual(pending.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn("psk=", pending.read_text())
+        setup.ENV.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            setup.recover_install()
+        setup.ENV.chmod(0o600)
+        setup.ENV.write_text("# changed independently\n")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            setup.recover_install()
+        self.assertTrue(pending.exists())
+        self.assertTrue(setup.PROFILE.exists())
+
+    def test_recovery_keeps_a_completed_release_if_cleanup_was_interrupted(self):
+        release = setup.stage_release()
+        with patch.object(setup, "finish_switch", side_effect=SystemExit), self.assertRaises(SystemExit):
+            setup.activate(release, setup.render_config(False)[0])
+        setup.recover_install()
+        self.assertEqual((setup.PREFIX / "current").resolve(), release)
+        self.assertTrue((release / ".pint-installed").is_file())
+        self.assertFalse((setup.PREFIX / ".installing").exists())
+
+    def test_existing_safety_copy_is_never_used_or_removed(self):
+        setup.activate(setup.stage_release(), setup.render_config(False)[0])
+        release = setup.stage_release()
+        conflict = setup.saved_file(setup.ENV, release)
+        conflict.write_text("unrelated\n")
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises((ValueError, OSError)):
+            setup.activate(release, setup.render_config(True)[0])
+        self.assertEqual(setup.ENV.read_text(), "PINT_ACTIVE=0\n")
+        self.assertEqual(conflict.read_text(), "unrelated\n")
+
     def test_failed_completion_marker_rolls_back_the_switch(self):
         old = setup.stage_release()
         setup.activate(old, setup.render_config(False)[0])
@@ -329,8 +434,10 @@ class InstallerTests(unittest.TestCase):
         self.override("Path", redirect)
         self.override("platform", Mock(system=lambda: "Linux",
                                        freedesktop_os_release=lambda: {"VERSION_CODENAME": os_name}))
-        self.override("os", Mock(geteuid=lambda: 0, replace=os.replace, fchmod=os.fchmod))
-        self.override("shutil", Mock(which=lambda name: name, copyfile=setup.shutil.copyfile))
+        self.override("os", Mock(geteuid=lambda: 0, replace=os.replace, fchmod=os.fchmod,
+                                 O_DIRECTORY=os.O_DIRECTORY, O_RDONLY=os.O_RDONLY))
+        self.override("shutil", Mock(which=lambda name: name, copyfile=setup.shutil.copyfile,
+                                     rmtree=setup.shutil.rmtree))
         setup.output.side_effect = ["arm64", '[{"addr_info":[{"local":"192.0.2.15"}]}]',
                                     '[{"dev":"eth0","dst":"192.0.2.0/24"}]']
 
