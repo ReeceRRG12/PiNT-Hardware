@@ -202,6 +202,9 @@ Open the private link printed by SSH on that computer within five minutes. Keep 
 
 **v0.8.5** improves recovery after a failed installation and keeps readings tied to the current connection. [Use the full installer](#local-installation-and-updates), including from v0.8.4.
 
+- If power fails during the service switch, rerun the same full installer over wired SSH. It checks the interrupted switch before retrying. Local copies of changed files allow rollback even if the PiNT filesystem fills up.
+- Setup adds an include to `/etc/nftables.conf` so a standard nftables reload keeps the dashboard and hotspot forwarding blocks in place.
+- If systemd cannot bind the dashboard socket during startup, setup waits five seconds and retries once on a resource error. A persistent conflict still stops the switch.
 - Setup attempts rollback if it cannot save the completion marker. It checks the precise hotspot address and retries incomplete monitor replies without printing their contents.
 - Gateway + DNS checks the connection again after Ping. If the monitor has detected a port change, the DNS lookup stops. Missing or conflicting NetworkManager state leaves the wired lease unknown.
 - Switch ignores LLDP records without a valid end marker. Full discovery tables reclaim expired entries before dropping a current switch or service.

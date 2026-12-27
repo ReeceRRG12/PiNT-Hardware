@@ -17,6 +17,8 @@ If the setup LAN overlaps `192.168.50.0/24`, use another setup LAN. The installe
 
 ## Setup stopped
 
+If power failed during a v0.8.5 service switch, boot the card and repeat the same full installer over wired SSH. Free space first if the disk is full. Leave `/opt/pint/.installing`, hidden copies ending in `.previous` and the release directories in place. Setup checks the saved record, restores an incomplete switch and retries. If it reports a file changed independently, inspect that file and the private backup before continuing.
+
 If setup reports that it could not restore `arp_ignore` or `arp_announce`, check the live values with `sysctl net.ipv4.conf.all.arp_ignore net.ipv4.conf.all.arp_announce`. Compare them with the previous values in the warning before retrying. These settings affect all interfaces.
 
 Read the first error above the final message. The installer needs working DNS, correct time and internet access to retrieve packages. For this release use a clean Pi 4 card with Raspberry Pi OS Lite 64-bit. Skip the desktop image and any card already configured with hostapd or a second DHCP client.
@@ -47,6 +49,8 @@ python3 -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:5000/a
 Expect `pint-hotspot`, `192.168.50.1/24`, a local dashboard on `127.0.0.1:5000`, a Wi-Fi socket on `192.168.50.1:5000` and a DHCP listener. The proxy service starts on the first client connection. Use a phone on the PiNT hotspot to test the Wi-Fi address. The hotspot intentionally has no internet gateway.
 
 The hotspot restarts with NetworkManager, the Wi-Fi supplicant and nftables, for example during a system update. Allow a minute for it to return.
+
+From v0.8.5, setup adds `include "/etc/pint/firewall.nft"` to `/etc/nftables.conf`. If you maintain your own ruleset, keep the include after any `flush ruleset`. Check the combined file with `sudo nft --check --file /etc/nftables.conf` before reloading. After a reload, `sudo nft list table inet pint` should show the TCP port 5000 block and both forwarding drops. A running hotspot alone cannot confirm that the rules are present.
 
 To retrieve a forgotten password privately, run this on the Pi. Do not include the output in bug reports.
 

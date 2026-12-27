@@ -2,6 +2,47 @@
 
 ## v0.8.5 release checks
 
+### Offline ARM64 installer checks on 27 December 2026
+
+The full v0.8.5 installer at `46b584a` ran in disposable Debian ARM64 guests under Apple Virtualization. Each guest had a writable system disk, read-only package media, no external network adapter and no host share. The disk images matched Debian’s SHA-512 sums. We checked the main and security package indexes against Debian’s published SHA-256 hashes and each downloaded package against its index. The pinned Python wheels matched PyPI’s SHA-256 hashes. APT and pip used only local files.
+
+| Guest | Kernel | Python | systemd | NetworkManager | nftables |
+| --- | --- | --- | --- | --- | --- |
+| Bookworm 12.15 | 6.1.0-50-arm64 | 3.11.2 | 252 | 1.42.4 | 1.0.6 |
+| Trixie 13.8 | 6.12.117+deb13-arm64 | 3.13.5 | 257 | 1.52.1 | 1.1.3 |
+
+The Pi model and WLAN country were fixtures. A veth pair with an isolated peer represented Ethernet. The kernel’s `mac80211_hwsim` supplied virtual radios. NetworkManager, wpa_supplicant, the PiNT monitor, systemd sockets, dnsmasq, nftables and the kernel ARP settings were real. The screen fixture used a boot configuration and placeholder overlays. No Pi firmware, physical display, touch controller or real radio was involved.
+
+| Installer case | Bookworm | Trixie |
+| --- | --- | --- |
+| Failed fresh setup, including a partial hotspot start | 35/35 passed | 35/35 passed |
+| Failed upgrade, returning to v0.8.4 | 38/38 passed | 38/38 passed |
+| Failure after each managed file write, fresh and upgrade | 53/53 and 8/8 passed | 53/53 and 8/8 passed |
+| Reload via systemd and directly via nft | 3 drops retained | 3 drops retained |
+| Fresh install and cold restart of the same disk | Passed | Passed |
+| Upgrade from v0.8.4, retaining the hotspot profile and active discovery | Passed | Passed |
+| Repeat install, retaining settings and two completed releases | Passed | Passed |
+| VM killed after profile write and after release switch, then reboot and retry | Both passed, socket retry observed | Both passed |
+| No space before staging and partway through the switch | Both restored v0.8.4 | Both restored v0.8.4 |
+| Optional kiosk packages, boot block and service enablement | Passed | Passed |
+
+#### What failed and what changed
+
+- Debian’s standard nftables reload removed all three PiNT drops while the hotspot and DHCP stayed active. Setup now includes the PiNT rules in the same transaction as the system rules. The check compares all three drops immediately and two seconds later, the original filter table and the DHCP process ID. It also loads the file with `nft -f`.
+- When space ran out midway through an upgrade, the old app ran with a new helper. Setup now keeps hard links to originals on their own filesystems and prepares the old release link before switching. Rollback can rename those copies back without rewriting them.
+- A cut after writing the first hotspot profile left a card that refused the next install. A cut after changing the active release could also lose the old settings and rollback target. A private record now identifies the interrupted switch. Retrying checks the files and modes before restoring it. A completed release survives interrupted cleanup.
+- On Bookworm, two of three replays of the same interrupted upgrade failed to bind the dashboard socket. The journal reported an address in use and `ss` showed an agetty child holding the listener. Setup now waits five seconds and retries once on systemd’s resources error. Three replays of the same disk then passed, each with one retry. A persistent conflict still failed in the offline test.
+
+The failure tests invoked the installer with one fault at a time. They covered preflight, rendering, both APT commands, dnsmasq and nftables checks, Wi-Fi setup, accounts, the virtual environment, pip, the app smoke test, ARP reads, endpoint stop, recovery record, directory sync, file replacement, release link, systemd reload, monitor startup and health, both NetworkManager commands, partial and complete hotspot startup, proxy stop, socket restart, each active-unit check, DHCP readiness, enablement and the completion marker. Upgrade cases also covered backup, stale helper removal and saving the old file link.
+
+For a partial hotspot start, the unit ran the real ARP writes before connection activation failed. The tests started with `arp_ignore=2` and `arp_announce=1`, distinct from PiNT’s `1` and `2`. Checks compared managed file contents and permissions, the active release, service state, profile and address, socket ownership, the PiNT table, the original firewall file and an unrelated table. The installer’s rollback covers PiNT activation. System packages, accounts and radio setup remain outside that transaction. The optional display stage follows successful web setup.
+
+The power tests killed the VM after syncing at a chosen write boundary, booted the same disk and reran the installer. These tests cover interruption between writes. They cannot reproduce torn flash writes or SD card damage. Disk-full tests exhausted a bounded guest filesystem mounted at `/opt/pint`. The host disk and guest root were never filled.
+
+On 27 December, the final macOS offline run passed 246 Python tests and 27 dashboard tests. It excluded the two socket cases and blocked network socket I/O. All 45 installer tests passed, including the recovery and socket conflict regressions.
+
+### Offline checks on 26 December 2026
+
 On 26 December 2026, 236 offline Python tests and all 27 dashboard tests passed on macOS with Python 3.14 and Node 25. The same selection on v0.8.4 passed 227 Python and 26 dashboard tests. Both runs excluded the local socket and real iPerf3 cases. The candidate used the same pinned dependencies from a Python archive without optional native MarkupSafe acceleration.
 
 Headless Chrome used simulated readings at 320 × 480 and 390 × 844. All five tabs and Settings fitted horizontally at normal and 150% body text size. Settings focused its close button, the accented switch name appeared, and the listening state and traffic sample label were visible. The fixture sent no test requests. Physical touch, screen readers and supported Linux runtimes still need separate checks.
