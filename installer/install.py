@@ -1,6 +1,7 @@
 """Install one PiNT release on Raspberry Pi OS Lite. Run via install.sh."""
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 from http.client import HTTPException
@@ -120,7 +121,8 @@ def preflight(args):
         if not shutil.which(binary):
             raise ValueError(f"{binary} is missing. Start with a fresh Raspberry Pi OS Lite image.")
     run("systemctl", "is-active", "--quiet", "NetworkManager.service")
-    recover_install()
+    with ignore_hangup():
+        recover_install()
     for service in ("hostapd", "dnsmasq", "eth0-dhcp"):
         if run("systemctl", "is-active", "--quiet", service, check=False).returncode == 0:
             if service == "eth0-dhcp" and can_keep_wired_service():
@@ -242,9 +244,24 @@ def ensure_account(name="pint-svc"):
             "/nonexistent", "--shell", "/usr/sbin/nologin", name)
 
 
+def discard_unfinished(releases):
+    """Remove builds left by a dropped connection or power cut before activation."""
+    if (PREFIX / ".installing").exists():
+        return  # Recovery decides what to keep.
+    current = PREFIX / "current"
+    active = current.resolve() if current.is_symlink() else None
+    for directory in releases.iterdir():
+        # Only the installer's own temporary names, never a completed or active build.
+        if (re.fullmatch(r"v[0-9.]+-[a-z0-9_]{8}", directory.name) and directory.is_dir()
+                and not directory.is_symlink() and directory != active
+                and not (directory / ".pint-installed").exists()):
+            shutil.rmtree(directory)
+
+
 def stage_release():
     releases = PREFIX / "releases"
     releases.mkdir(parents=True, exist_ok=True)
+    discard_unfinished(releases)
     dest = Path(tempfile.mkdtemp(dir=releases, prefix=f"v{VERSION}-"))
     try:
         dest.chmod(0o755)
@@ -397,6 +414,16 @@ def digest(entry):
     return f"{mode:o}:" + hashlib.sha256(content.encode()).hexdigest()
 
 
+@contextmanager
+def ignore_hangup():
+    """Do not abandon an in-progress service switch if the SSH terminal closes."""
+    previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGHUP, previous)
+
+
 def finish_switch(release, paths):
     for path in paths:
         saved_file(path, release).unlink(missing_ok=True)
@@ -428,12 +455,16 @@ def recover_install():
         if directory and (directory.parent != releases or not directory.name.startswith("v")
                           or directory.is_symlink() or directory.resolve().parent != releases):
             raise ValueError("Unexpected release path in interrupted setup.")
-    if old == release or (old and not old.is_dir()):
-        raise ValueError("Check the previous PiNT release before recovery.")
     if current.exists() and not current.is_symlink():
         raise ValueError("Check /opt/pint/current before recovery.")
-    if (current.resolve() if current.is_symlink() else None) not in (release, old):
-        raise ValueError("The active release changed after interrupted setup. Check /opt/pint.")
+    active = current.resolve() if current.is_symlink() else None
+    if active not in (release, old):
+        # pint-update can switch to another completed build before setup runs again. Keep that choice.
+        if not old or not active or active.parent != releases or not (active / ".pint-installed").is_file():
+            raise ValueError("The active release changed after interrupted setup. Check /opt/pint.")
+        old = active
+    if old == release or (old and not old.is_dir()):
+        raise ValueError("Check the previous PiNT release before recovery.")
     paths = {Path(name): values for name, values in data["files"].items()}
     allowed = set(render_config(False)[0]) | {Path("/etc/nftables.conf")}
     folders = {PREFIX / "tools" / name for name in ("config", "installer", "kiosk")}
@@ -453,7 +484,13 @@ def recover_install():
                 raise ValueError(f"Missing or changed original for {path}. Check the PiNT backup.")
         changes[path] = before
     say("Restoring the interrupted PiNT installation before retrying.")
-    rollback(current, old, changes, release)
+    try:
+        rollback(current, old, changes, release)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+        if pending.exists():
+            raise
+        # The files are restored and this install is about to replace the build.
+        say(f"The previous build did not start. Continuing with setup. {exc}", file=sys.stderr)
     if release.exists():
         shutil.rmtree(release)
 
@@ -481,14 +518,20 @@ def rollback(current, old, changes, release):
             if not link.is_symlink() or link.resolve() != old:
                 raise ValueError("Check the previous PiNT release link before recovery.")
             link.replace(current)
-        # v0.4 releases predate the shared VERSION file.
-        start_services(old.name.split("-", 1)[0].removeprefix("v"))
     else:
         current.unlink(missing_ok=True)
-        run("systemctl", "daemon-reload")
-        run("nmcli", "general", "reload", "conf", check=False)
-        run("nmcli", "connection", "reload", check=False)
-    finish_switch(release, changes)
+    try:
+        # Everything is back on disk. Clear the record first, or a previous build
+        # that cannot start would block every later install.
+        finish_switch(release, changes)
+    finally:
+        if old:
+            # v0.4 releases predate the shared VERSION file.
+            start_services(old.name.split("-", 1)[0].removeprefix("v"))
+        else:
+            run("systemctl", "daemon-reload")
+            run("nmcli", "general", "reload", "conf", check=False)
+            run("nmcli", "connection", "reload", check=False)
 
 
 def activate(release, files):
@@ -549,6 +592,9 @@ def activate(release, files):
         say("Setup failed. Restoring the previous PiNT configuration.", file=sys.stderr)
         try:
             rollback(current, old, changes, release)
+        except Exception as exc:
+            # Report the original fault below. The previous build can have its own.
+            say(f"Could not fully restore the previous build. {exc}", file=sys.stderr)
         finally:
             # The restored unit can also set ARP when it restarts.
             restore_arp(arp_before)
@@ -585,16 +631,13 @@ def install(args):
     print("Preparing an isolated PiNT release…")
     release = stage_release()
     print("Starting PiNT and checking packet listeners and hotspot…")
-    # Do not abandon an in-progress service switch if the SSH terminal closes.
-    previous_hup = signal.signal(signal.SIGHUP, signal.SIG_IGN)
-    try:
-        activate(release, files)
-    except BaseException:
-        if (PREFIX / "current").resolve() != release:
-            shutil.rmtree(release)
-        raise
-    finally:
-        signal.signal(signal.SIGHUP, previous_hup)
+    with ignore_hangup():
+        try:
+            activate(release, files)
+        except BaseException:
+            if (PREFIX / "current").resolve() != release:
+                shutil.rmtree(release)
+            raise
     # Keep credentials visible at the end, even if the optional screen setup fails.
     reboot_needed = False
     try:

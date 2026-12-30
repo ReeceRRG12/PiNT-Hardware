@@ -8,7 +8,9 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -207,6 +209,145 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(candidate.exists())
         self.assertTrue((old / ".pint-installed").is_file())
 
+    def install_headless(self):
+        """Run the whole installer as its command line does and return what it printed."""
+        self.simulate_pi("bookworm")
+        # Root is simulated, but the recovery record belongs to the user running the tests.
+        setup.os.geteuid = lambda: 0 if sys._getframe(1).f_code.co_name == "preflight" else os.getuid()
+        with redirect_stdout(io.StringIO()) as shown, redirect_stderr(shown):
+            try:
+                setup.install(setup.arguments(["--headless"]))
+            except RuntimeError as exc:
+                return shown.getvalue() + str(exc)
+        return shown.getvalue()
+
+    def older_build(self, name, current=False):
+        build = setup.PREFIX / "releases" / name
+        build.mkdir(parents=True)
+        (build / ".pint-installed").touch()
+        if current:
+            setup.point_to(build)
+        return build
+
+    def interrupt_switch(self):
+        """Lose power after the files and link moved, leaving the recovery record."""
+        with patch.object(setup, "start_services", side_effect=InterruptedError), \
+                patch.object(setup, "rollback", side_effect=SystemExit), redirect_stdout(io.StringIO()), \
+                redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            setup.activate(setup.stage_release(), setup.render_config(True)[0])
+        self.assertTrue((setup.PREFIX / ".installing").exists())
+
+    def test_previous_build_that_cannot_start_does_not_block_the_next_install(self):
+        old = self.older_build("v0.8.1-original", current=True)
+
+        def monitor(version=setup.VERSION):
+            if version == "0.8.1":
+                raise RuntimeError("old build broken")
+
+        self.ready.side_effect = monitor
+        self.hotspot.side_effect = [RuntimeError("one slow start"), None]
+        shown = self.install_headless()
+        self.assertIn("Could not fully restore the previous build. old build broken", shown)
+        self.assertTrue(shown.endswith("one slow start"))  # The first fault is the one to act on.
+        self.assertEqual((setup.PREFIX / "current").resolve(), old)
+        self.assertFalse((setup.PREFIX / ".installing").exists())
+        self.assertIn("Dashboard ready", self.install_headless())
+        self.assertTrue((setup.PREFIX / "current/.pint-installed").is_file())
+        self.assertNotEqual((setup.PREFIX / "current").resolve(), old)
+
+    def test_recovery_carries_on_when_the_previous_build_cannot_start(self):
+        # v0.8.5 could leave this record behind for good.
+        self.older_build("v0.8.1-original", current=True)
+        self.interrupt_switch()
+
+        def monitor(version=setup.VERSION):
+            if version == "0.8.1":
+                raise RuntimeError("old build broken")
+
+        self.ready.side_effect = monitor
+        shown = self.install_headless()
+        self.assertIn("did not start. Continuing with setup. old build broken", shown)
+        self.assertIn("Dashboard ready", shown)
+        self.assertFalse((setup.PREFIX / ".installing").exists())
+        self.assertEqual(list(setup.PREFIX.rglob("*.previous")), [])
+
+    def test_uncleared_record_stops_setup_but_still_starts_the_previous_build(self):
+        old = self.older_build("v0.8.1-original", current=True)
+        self.interrupt_switch()
+        self.ready.reset_mock()
+        with patch.object(setup, "finish_switch", side_effect=OSError("read-only")), \
+                redirect_stdout(io.StringIO()), self.assertRaisesRegex(OSError, "read-only"):
+            setup.recover_install()
+        self.assertEqual((setup.PREFIX / "current").resolve(), old)
+        self.ready.assert_called_once_with("0.8.1")
+        self.assertTrue((setup.PREFIX / ".installing").exists())
+
+    def test_recovery_keeps_a_build_chosen_since_the_interruption(self):
+        self.older_build("v0.8.4-original", current=True)
+        chosen = self.older_build("v0.8.1-retained")
+        unfinished = self.older_build("v0.8.2-unfinished")
+        (unfinished / ".pint-installed").unlink()
+        self.interrupt_switch()
+        outside = self.root / "v0.8.1-elsewhere"
+        outside.mkdir()
+        (outside / ".pint-installed").touch()
+        for build in (unfinished, outside):
+            setup.point_to(build)
+            with self.assertRaisesRegex(ValueError, "active release changed"):
+                setup.recover_install()
+        # pint-update rollback leaves the link on a completed local build.
+        setup.point_to(chosen)
+        self.ready.reset_mock()
+        with redirect_stdout(io.StringIO()):
+            setup.recover_install()
+        self.assertEqual((setup.PREFIX / "current").resolve(), chosen)
+        self.ready.assert_called_once_with("0.8.1")
+        self.assertFalse(setup.ENV.exists())  # Restored to the state before the interrupted switch.
+        self.assertFalse((setup.PREFIX / ".installing").exists())
+
+    def test_closed_terminal_does_not_stop_recovery(self):
+        old = self.older_build("v0.8.1-original", current=True)
+        self.interrupt_switch()
+        self.simulate_pi("bookworm")
+        setup.os.geteuid = lambda: 0 if sys._getframe(1).f_code.co_name == "preflight" else os.getuid()
+        command, hangups = self.run.side_effect, []
+
+        def disconnect(*args, **kwargs):
+            if args == ("systemctl", "stop", "pint-hotspot.service"):
+                os.kill(os.getpid(), signal.SIGHUP)
+            return command(*args, **kwargs)
+
+        self.run.side_effect = disconnect
+        previous = signal.signal(signal.SIGHUP, lambda *_: hangups.append("stopped"))
+        self.addCleanup(signal.signal, signal.SIGHUP, previous)
+        with redirect_stdout(io.StringIO()):
+            setup.preflight(setup.arguments(["--headless"]))
+        self.assertEqual(hangups, [])
+        self.assertEqual((setup.PREFIX / "current").resolve(), old)
+        self.assertFalse((setup.PREFIX / ".installing").exists())
+        os.kill(os.getpid(), signal.SIGHUP)  # Closing SSH works normally again.
+        self.assertEqual(hangups, ["stopped"])
+
+    def test_unfinished_builds_are_cleared_before_the_next_one(self):
+        releases = setup.PREFIX / "releases"
+        current = self.older_build("v0.8.1-original", current=True)
+        kept = [current, self.older_build("v0.8.0-retained"), releases / "v0.8.2-my_own_copy", releases / "notes"]
+        dropped = [releases / name for name in ("v0.8.5-jn92ehhj", "v0.8.6-_4c5a0yv")]
+        for folder in (*kept[2:], *dropped):
+            (folder / "venv").mkdir(parents=True)
+        link = releases / "v0.8.5-aaaa1111"
+        link.symlink_to(kept[3])
+        (setup.PREFIX / ".installing").touch()
+        setup.stage_release()  # Recovery has not run, so nothing is removed.
+        self.assertTrue(all(folder.is_dir() for folder in dropped))
+        (setup.PREFIX / ".installing").unlink()
+        build = setup.stage_release()
+        self.assertEqual(set(releases.iterdir()), {*kept, link, build})
+        # An active build stays even if an interrupted app update never marked it.
+        setup.point_to(build)
+        setup.stage_release()
+        self.assertTrue((build / "app.py").is_file())
+
     def test_recovery_refuses_a_changed_file_or_permission(self):
         release = setup.stage_release()
         with patch.object(setup, "start_services", side_effect=InterruptedError), \
@@ -343,8 +484,9 @@ class InstallerTests(unittest.TestCase):
         self.announce.write_text("0\n")
         self.run.side_effect = self.start_hotspot
         self.hotspot.side_effect = [RuntimeError("new failed"), RuntimeError("old failed")]
-        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, "old failed"):
+        with redirect_stderr(io.StringIO()) as errors, self.assertRaisesRegex(RuntimeError, "new failed"):
             setup.activate(setup.stage_release(), setup.render_config(False)[0])
+        self.assertIn("old failed", errors.getvalue())
         self.assertEqual(unit.read_text(), "[Service]\n")
         self.assertEqual((self.ignore.read_text(), self.announce.read_text()), ("0\n", "0\n"))
 
