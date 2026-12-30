@@ -646,6 +646,67 @@ test('one failed poll keeps a running test, but a different session after it doe
     await running;
 });
 
+test('a brief monitor fault on the same cable keeps targets, results and a running test', async () => {
+    const faults = {
+        listener: api => { api.health.listeners.mdns = 'error'; },
+        address: api => { Object.assign(api.ip, {ip: 'Unknown', dns: []}); api.health.network_manager = 'error'; }
+    };
+    for (const [name, fault] of Object.entries(faults)) {
+        const {api, nodes, actions, posts, refresh} = await dashboard();
+        api.ip.dns = ['192.0.2.8'];
+        await refresh();
+        const good = structuredClone(api);
+        const fail = async () => {
+            fault(api);
+            api.health.status = 'degraded';
+            api.ping_gateway = null;
+            await refresh();
+            assert.equal(nodes['run-test'].disabled, true, name);
+        };
+        const recover = async (changes = {}) => {
+            Object.assign(api, structuredClone(good));
+            Object.assign(api.health, changes.health);
+            Object.assign(api.ip, changes.ip);
+            await refresh();
+        };
+        const typed = () => [nodes['ping-target'].value, nodes['trace-target'].value];
+        const type = () => { nodes['ping-target'].value = '203.0.113.7'; nodes['trace-target'].value = '198.51.100.7'; };
+        nodes['tool-trace'].click();
+        type();
+        let complete;
+        actions['/api/connectivity'] = () => new Promise(resolve => { complete = resolve; });
+        const running = nodes['run-test'].click();
+        await fail();
+        assert.match(nodes['test-status'].textContent, /Tracing/);
+        await recover();
+        assert.equal(posts[0].options.signal.aborted, false, name);
+        complete({mode: 'trace', target: '198.51.100.7', trace: {status: 'reached', hops: []}});
+        await running;
+        assert.match(nodes['test-results'].textContent, /Destination reached/);
+
+        // With no test running, say why the button is off and keep the last result.
+        await fail();
+        assert.match(nodes['test-status'].textContent, /Waiting for Ethernet readings/);
+        assert.match(nodes['test-results'].textContent, /Destination reached/);
+        await recover();
+        assert.equal(nodes['test-status'].textContent, '');
+        assert.equal(nodes['run-test'].disabled, false);
+        assert.match(nodes['test-results'].textContent, /Destination reached/);
+        assert.deepEqual(typed(), ['203.0.113.7', '198.51.100.7'], name);
+
+        // A fault must not hide a real change that happens during it.
+        await fail();
+        await recover({ip: {ip: '192.0.2.77'}});
+        assert.deepEqual(typed(), ['192.0.2.1', ''], name);
+        assert.equal(nodes['test-results'].textContent, '');
+        await recover();
+        type();
+        await fail();
+        await recover({health: {generation: 2}});
+        assert.deepEqual(typed(), ['192.0.2.1', ''], name);
+    }
+});
+
 test('targets typed while unplugged survive until the next port, then clear when it goes', async () => {
     const {api, nodes, refresh} = await dashboard();
     const unplug = async () => {

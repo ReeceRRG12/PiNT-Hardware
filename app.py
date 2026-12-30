@@ -269,9 +269,16 @@ def _network_test(data):
 
     def current():
         after = monitor.snapshot()
-        return (before["health"]["generation"] == after["health"]["generation"]
-                and before["ip"] == after["ip"] and after["health"]["link"] == "up"
-                and after["health"]["status"] == "ok" and after["health"]["network_manager"] == "ok")
+        health = after["health"]
+        if before["health"]["generation"] != health["generation"] or health["link"] != "up":
+            return False
+        if health["status"] == "ok" and health["network_manager"] == "ok":
+            return before["ip"] == after["ip"]
+        # A listener or NetworkManager fault is not a cable change. The kernel counter confirms
+        # that even when readings are late. An address that cannot be read has not changed.
+        carrier = network.carrier_changes()
+        return (carrier is not None and carrier == before.get("interface", {}).get("carrier_changes")
+                and (health["network_manager"] == "error" or before["ip"] == after["ip"]))
 
     if "mode" in data:
         # The phone may still be showing the gateway from a previous port.

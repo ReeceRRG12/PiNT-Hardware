@@ -381,11 +381,12 @@ const tools = {
 const targets = ['ping-target', 'trace-target', 'test-hostname'];
 let testMode = 'ping';
 let testController = null;
+const waiting = 'Waiting for Ethernet readings…';
 
 function unavailable(data) {
     if (data?.health.link !== 'up') return 'Connect Ethernet to run a test.';
     if (data.health.status !== 'ok' || data.health.network_manager !== 'ok' ||
-        !data.ip?.ip || data.ip.ip === 'Unknown') return 'Waiting for Ethernet readings…';
+        !data.ip?.ip || data.ip.ip === 'Unknown') return waiting;
     return '';
 }
 
@@ -412,23 +413,26 @@ function clearTest(data) {
 let lastReadings = null;
 
 function syncTest(next) {
-    // A failed poll says nothing about the cable. Compare again when PiNT answers.
-    if (!next) {
-        testControls(null);
-        return;
-    }
     const last = lastReadings;
-    lastReadings = next;
-    const wasReady = Boolean(last) && !unavailable(last);
-    const ready = !unavailable(next);
-    const newSession = last && (next.health.link !== last.health.link ||
+    const newSession = next && last && (next.health.link !== last.health.link ||
         next.health.instance !== last.health.instance ||
         next.health.generation !== last.health.generation ||
         next.session.age_seconds < last.session.age_seconds);
+    // A failed poll or a monitor fault says nothing about the cable. Compare again when readings return.
+    if (!next || (last && !newSession && next.health.status === 'degraded')) {
+        testControls(next);
+        if (next && !testController) feedback('test-status', unavailable(next));
+        return;
+    }
+    lastReadings = next;
+    const wasReady = Boolean(last) && !unavailable(last);
+    const ready = !unavailable(next);
     const changed = !last || ready !== wasReady || newSession ||
         next.ip.ip !== last.ip.ip || next.ping_gateway !== last.ping_gateway;
     if (!changed && next.ip.dns?.join() === last.ip.dns?.join()) {
         testControls(next);
+        // Clear the note left by a fault. The last result still belongs to this port.
+        if (!testController && byId('test-status').textContent === waiting) feedback('test-status', '');
         return;
     }
     testController?.abort();

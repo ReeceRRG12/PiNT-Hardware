@@ -184,6 +184,39 @@ class ActionTests(unittest.TestCase):
             self.assertNotIn("trace", response.json)
         self.assertEqual(self.manual.call_count, len(changes))
 
+    def test_monitor_fault_on_the_same_cable_does_not_discard_a_test(self):
+        listeners = {"lldp": "running", "cdp": "running", "mdns": "running"}
+        self.before["health"]["listeners"] = listeners
+        self.before["interface"] = {"carrier_changes": 4}
+        kernel = self.enterContext(patch("app.network.carrier_changes"))
+
+        def reading(ip="192.0.2.15", **health):
+            return {"health": {**self.before["health"], "status": "degraded", **health}, "ip": {"ip": ip}}
+
+        listener = {"listeners": {**listeners, "mdns": "error"}}
+        cases = (
+            ("listener stopped", reading(**listener), 4, True),
+            ("address unreadable", reading("Unknown", network_manager="error"), 4, True),
+            ("late reading", reading(), 4, True),
+            ("cable moved before the next sample", reading(**listener), 6, False),
+            ("moved while the address was unreadable", reading("Unknown", network_manager="error"), 6, False),
+            ("no carrier counter", reading(**listener), None, False),
+            ("address changed", reading("192.0.2.16", **listener), 4, False),
+            ("new session", reading("Unknown", network_manager="error", generation=3), 4, False),
+        )
+        for name, after, carrier, same in cases:
+            with self.subTest(name):
+                def trace(before, mode, target, current):
+                    self.monitor.snapshot.return_value = after
+                    self.assertIs(current(), same)
+                    return {"mode": "trace"}
+
+                self.clock.return_value += 5
+                self.monitor.snapshot.return_value = self.before
+                self.manual.side_effect, kernel.return_value = trace, carrier
+                response = self.post(data={**PING, "mode": "trace"})
+                self.assertEqual(response.status_code, 200 if same else 409)
+
     def test_manual_validation_and_stale_session_errors(self):
         self.manual.side_effect = ValueError("Enter one IPv4 address.")
         response = self.post(data={**PING, "target": "not an address"})
