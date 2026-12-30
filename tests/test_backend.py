@@ -141,13 +141,35 @@ class DiscoveryTests(unittest.TestCase):
             cache.ingest("lldp", frame + bytes(8))  # Valid Ethernet padding.
             update = advertisement(port=port, vlan=vlan % 4094 + 1)
             for candidate in (update, advertisement(port=port, ttl=0)):
-                for end in range(len(candidate)):
+                ends, offset = [], 14
+                while offset < len(candidate):
+                    offset += 2 + (int.from_bytes(candidate[offset:offset + 2], "big") & 0x1ff)
+                    ends.append(offset)
+                # From the TTL onwards, a frame that stops between TLVs or half-way through the
+                # end marker has lost nothing else.
+                for end in set(range(len(candidate))) - {*ends[2:], len(candidate) - 1}:
                     cache.ingest("lldp", candidate[:end])
                 cache.ingest("lldp", candidate[:-2] + tlv(0, b"bad"))
                 row, = cache.list_neighbours()
                 self.assertEqual((row["port_id"], row.get("vlan_id")), (port.decode(), vlan))
             cache.ingest("lldp", advertisement(port=port, ttl=0))
             self.assertEqual(cache.list_neighbours(), [])
+
+    def test_switch_that_leaves_out_the_end_marker_is_shown(self):
+        # 802.1AB asks senders for the marker, but no receive rule discards an advert
+        # without it (IEEE 802.1 revision request 0027).
+        frame = advertisement(port=b"Gi1/0/24", vlan=21)
+        self.assertEqual(frame[-2:], b"\0\0")
+        self.discovery.ingest("lldp", frame[:-2] + b"\x0a")  # One byte into another TLV.
+        self.assertEqual(self.discovery.list_neighbours(), [])
+        # A 59-byte frame gains a single padding byte on the way to the 60-byte minimum.
+        for padding in (b"", b"\0"):
+            with self.subTest(padding=padding):
+                self.discovery.ingest("lldp", frame[:-2] + padding)
+                row, = self.discovery.list_neighbours()
+                self.assertEqual((row["port_id"], row["vlan_id"]), ("Gi1/0/24", 21))
+                self.discovery.ingest("lldp", advertisement(port=b"Gi1/0/24", ttl=0)[:-2] + padding)
+                self.assertEqual(self.discovery.list_neighbours(), [])
 
     def test_vlan_tags_do_not_hide_a_switch(self):
         # Scapy puts back the tag that Linux removed. CDP from a trunk whose native

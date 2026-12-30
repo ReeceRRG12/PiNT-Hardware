@@ -52,10 +52,9 @@ def parse_lldp(frame):
             return None
         offset += length
         if kind == 0:
-            # A partial advertisement must not replace or withdraw a known port.
-            if length == 0 and entry.get("chassis_id") and entry.get("port_id") and "ttl" in entry:
-                return ("LLDP", chassis, port), entry
-            return None
+            if length:
+                return None
+            break
         if kind == 1:
             chassis = value
             entry["chassis_id"] = _identifier(value, 4, 5)
@@ -74,8 +73,13 @@ def parse_lldp(frame):
             entry["mgmt_ip"] = str(IPv4Address(value[2:6]))
         elif kind == 127 and length == 6 and value[:4] == b"\x00\x80\xc2\x01" and any(value[4:]):
             entry["vlan_id"] = int.from_bytes(value[4:], "big")  # Zero means unknown.
-
-    return None  # Missing end TLV.
+    else:
+        # A sender can leave out the end marker, and a short frame can carry one padding byte.
+        # Any other leftover is a TLV cut off part-way, which must not replace or withdraw a known port.
+        if any(frame[offset:]):
+            return None
+    if entry.get("chassis_id") and entry.get("port_id") and "ttl" in entry:
+        return ("LLDP", chassis, port), entry
 
 
 def _cdp_ipv4(value):
