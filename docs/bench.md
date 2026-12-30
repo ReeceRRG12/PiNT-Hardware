@@ -4,6 +4,8 @@
 
 A full code review of v0.8.5 found five faults. On 30 December 2026, 256 Python tests ran on macOS with 255 passes and one skip for a real iPerf3 engine. All 28 dashboard tests passed. The runs used Python 3.14 and Node 25. The new regression tests fail on the v0.8.5 code.
 
+GitHub's [branch checks](https://github.com/ReeceRRG12/PiNT-Hardware/actions/runs/52829310469) on Ubuntu 24.04 gave the same results with Python 3.11 and 3.13, and with Node 24 for the dashboard. ShellCheck and the dnsmasq, NetworkManager, nftables and systemd configuration checks also passed. They did not run the installer.
+
 | Case | v0.8.5 | v0.8.6 |
 | --- | --- | --- |
 | One upgrade fails and the previous build cannot start either | Every later install stopped, four of four | The next install completed |
@@ -19,7 +21,7 @@ A full code review of v0.8.5 found five faults. On 30 December 2026, 256 Python 
 - LLDP frames cut off inside a field are still ignored, tested at each of those byte positions for 16 port names. A replay of 162,211 malformed LLDP, CDP and mDNS packets raised nothing that would stop a listener.
 - The v0.8.5 updater requested the full installer for these files. The v0.8.6 updater accepted its own layout. These checks used local archives and stopped before any build.
 
-**Not yet run on Linux or a Pi.** The [v0.8.5 virtual machine results](#offline-arm64-installer-checks-on-27-december-2026) do not cover the changed installer. Use a spare card for the [hardware checks](#hardware-checks), starting with the locked upgrade, unfinished build and monitor fault rows.
+**The changed installer has not run on a real Linux system or a Pi.** The [v0.8.5 virtual machine results](#offline-arm64-installer-checks-on-27-december-2026) do not cover the changed installer. Use a spare card for the [hardware checks](#hardware-checks), starting with the locked upgrade, unfinished build and monitor fault rows.
 
 ## v0.8.5 release checks
 
