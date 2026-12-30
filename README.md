@@ -198,6 +198,12 @@ Open the private link printed by SSH on that computer within five minutes. Keep 
 - PiNT runs as `pint-svc` with the raw packet capability. Setup leaves wired networking in place and reserves the Wi-Fi radio for a local management access point without internet sharing. On a fresh installation NetworkManager normally manages Ethernet. PiNT adds `/etc/NetworkManager/conf.d/90-pint.conf` so that `eth0` drops its lease as soon as the link goes down. Without it, NetworkManager waits six seconds and a quick cable move can keep the previous port's address.
 - For connection problems, password recovery and logs see [troubleshooting](docs/troubleshooting.md). For local tests and simulated readings see [contributing](CONTRIBUTING.md).
 
+## Help improve PiNT Hardware
+
+PiNT is an actively developed, open-source toolkit for network engineers. Your field tests help us make PiNT Hardware more reliable. [Open an issue](https://github.com/ReeceRRG12/PiNT-Hardware/issues) to report a bug, share results from a new device or suggest an improvement.
+
+Issues are public. See the [reporting guide](CONTRIBUTING.md#hardware-and-reporting) for what to remove from field results and how to flag a suspected vulnerability privately.
+
 ## What's changed
 
 **v0.8.5** improves recovery after a failed installation and keeps readings tied to the current connection. [Use the full installer](#local-installation-and-updates), including from v0.8.4.
