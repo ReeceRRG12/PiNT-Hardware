@@ -1,5 +1,9 @@
 # PiNT Hardware roadmap
 
+## v0.8.6
+
+A maintenance release from a full code review of v0.8.5. A failed upgrade can no longer block later ones, recovery survives a closed SSH window and setup clears unfinished builds. Switch shows LLDP adverts without an end marker. Link keeps its targets, results and running tests through a brief monitor fault. Use the [full installer](../README.md#local-installation-and-updates) to upgrade, including from v0.8.5. The [release checks](bench.md#v086-release-checks) list what still needs a Pi.
+
 ## v0.8.5
 
 Setup checks the hotspot listener and monitor more closely and attempts rollback if it cannot mark a build as complete. Link and Switch handle partial readings, port changes and expired records. The dashboard and SSH agree on the endpoint countdown and explain the full installer requirement. See the [release checks](bench.md#v085-release-checks).

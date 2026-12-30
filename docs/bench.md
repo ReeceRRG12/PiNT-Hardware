@@ -1,5 +1,26 @@
 # PiNT bench checklist
 
+## v0.8.6 release checks
+
+A full code review of v0.8.5 found five faults. On 30 December 2026, 256 Python tests ran on macOS with 255 passes and one skip for a real iPerf3 engine. All 28 dashboard tests passed. The runs used Python 3.14 and Node 25. The new regression tests fail on the v0.8.5 code.
+
+| Case | v0.8.5 | v0.8.6 |
+| --- | --- | --- |
+| One upgrade fails and the previous build cannot start either | Every later install stopped, four of four | The next install completed |
+| A card already locked by v0.8.5, left as it was or moved to a healthy build with `pint-update rollback` | Both stopped | Both installed |
+| SSH hang-up while setup recovers an interrupted installation | Setup ended with the hotspot stopped | Recovery and setup carried on |
+| SSH hang-up while setup prepares a build, then a second run | The unfinished build stayed | Cleared first. The current and retained builds stayed |
+| LLDP advert without an end marker | Ignored unless zero padding supplied one | Shown, including with one padding byte |
+| A listener or NetworkManager fault during a Traceroute on the same port | Traceroute stopped and both typed targets cleared | Traceroute finished and both targets stayed |
+| Cable moved during a listener fault, with the same address on the new port | Test discarded and targets cleared | Test discarded and targets cleared |
+
+- The installer cases used temporary folders, simulated services and simulated commands. The hang-ups were real signals. One run killed recovery at 133 successive points and the next install finished cleanly each time. Another confirmed that the previous build still starts if the recovery record cannot be cleared.
+- The page cases used a desktop browser with the real monitor and test route. The readings and probe replies were simulated.
+- LLDP frames cut off inside a field are still ignored, tested at each of those byte positions for 16 port names. A replay of 162,211 malformed LLDP, CDP and mDNS packets raised nothing that would stop a listener.
+- The v0.8.5 updater requested the full installer for these files. The v0.8.6 updater accepted its own layout. These checks used local archives and stopped before any build.
+
+**Not yet run on Linux or a Pi.** The [v0.8.5 virtual machine results](#offline-arm64-installer-checks-on-27-december-2026) do not cover the changed installer. Use a spare card for the [hardware checks](#hardware-checks), starting with the locked upgrade, unfinished build and monitor fault rows.
+
 ## v0.8.5 release checks
 
 ### Offline ARM64 installer checks on 27 December 2026
@@ -291,6 +312,9 @@ After the phone test, new installs switched to three lowercase groups separated 
 | Hotspot address on Ethernet | On an isolated switch where another device uses 192.168.50.1, capture ARP on Ethernet. Only that device answers | Pending |
 | Hotspot recovery | Over wired SSH, restart NetworkManager, wpa_supplicant and nftables in turn. The hotspot and dashboard return each time. After a reboot, a phone that was connected before gets an address promptly | Pending |
 | Interrupted install | Close the SSH window during a full install and during `pint-update install`. Each one finishes or restores the previous build, and the next update is accepted | Pending |
+| Locked upgrade | On a spare card, stop the current build from starting, then make one upgrade fail. The next full install completes and `/opt/pint/.installing` is gone. Repeat on a card already locked by v0.8.5 | Pending |
+| Unfinished build | Close the SSH window while setup installs the Python packages, then run setup again. Only the current and previous builds remain in `/opt/pint/releases` | Pending |
+| Monitor fault | Run a Traceroute from the touchscreen and restart NetworkManager over wired SSH. If the session timer keeps counting, the Traceroute finishes and the typed targets stay. If it restarts, both clear | Pending |
 | Optional active mode | On an authorised isolated network, compare the displayed DHCP offer with the server, including two DNS values. On a port that takes 30 seconds to start forwarding, the offer appears within a minute. Services stay listed between queries. Switch back to passive | Pending |
 | Repeat install | Reconnect setup Ethernet. Rerun the installer, verify one hotspot, the same password and a working dashboard after reboot | Pending |
 | Optional display | Follow [kiosk checks](kiosk.md). Confirm portrait orientation, touch in each corner, scrolling, boot and browser recovery | Pending |

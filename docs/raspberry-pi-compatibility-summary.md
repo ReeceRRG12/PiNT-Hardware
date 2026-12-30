@@ -1,10 +1,10 @@
 # Which Raspberry Pi should I use?
 
-**Choose a Raspberry Pi 4 Model B.** It is the only model physically confirmed for PiNT Hardware and the only one the v0.8.5 installer accepts. Use Raspberry Pi OS Lite 64-bit, Bookworm or Trixie, on a spare card.
+**Choose a Raspberry Pi 4 Model B.** It is the only model physically confirmed for PiNT Hardware and the only one the v0.8.6 installer accepts. Use Raspberry Pi OS Lite 64-bit, Bookworm or Trixie, on a spare card.
 
-The physical checks used a Pi 4B Rev 1.5 with Trixie, most recently on PiNT v0.7.1. **v0.8.5 has passed virtual Linux checks but has not been tested on a physical Pi.**
+The physical checks used a Pi 4B Rev 1.5 with Trixie, most recently on PiNT v0.7.1. **v0.8.5 passed virtual Linux checks. v0.8.6 has not had them yet, and neither version has been tested on a physical Pi.**
 
-Every other model is untested and excluded by the v0.8.5 installer.
+Every other model is untested and excluded by the v0.8.6 installer.
 
 | Raspberry Pi | Built-in Ethernet | PiNT status |
 | --- | --- | --- |
@@ -20,4 +20,4 @@ Every other model is untested and excluded by the v0.8.5 installer.
 
 **Link speed does not guarantee throughput.** The graph shows observed traffic. The optional wired iPerf3 endpoint has passed virtual link checks only. No physical Pi throughput figure is confirmed.
 
-[PiNT bench evidence](https://github.com/ReeceRRG12/PiNT-Hardware/blob/v0.8.5/docs/bench.md) · [Raspberry Pi network specifications](https://www.raspberrypi.com/documentation/computers/getting-started.html) · [Pi 3B+ speed limit](https://www.raspberrypi.com/products/raspberry-pi-3-model-b-plus/)
+[PiNT bench evidence](https://github.com/ReeceRRG12/PiNT-Hardware/blob/v0.8.6/docs/bench.md) · [Raspberry Pi network specifications](https://www.raspberrypi.com/documentation/computers/getting-started.html) · [Pi 3B+ speed limit](https://www.raspberrypi.com/products/raspberry-pi-3-model-b-plus/)

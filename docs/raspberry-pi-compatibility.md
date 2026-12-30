@@ -1,6 +1,6 @@
 # Which Raspberry Pi can run PiNT Hardware?
 
-**Only the Raspberry Pi 4 Model B has been physically tested and confirmed.** The bench board was a Rev 1.5 running Raspberry Pi OS Trixie arm64. The last physical checks were on **PiNT v0.7.1**. The [v0.8.5 release](https://github.com/ReeceRRG12/PiNT-Hardware/releases/tag/v0.8.5) has **not** been tested on a physical Pi.
+**Only the Raspberry Pi 4 Model B has been physically tested and confirmed.** The bench board was a Rev 1.5 running Raspberry Pi OS Trixie arm64. The last physical checks were on **PiNT v0.7.1**. The [v0.8.6 release](https://github.com/ReeceRRG12/PiNT-Hardware/releases/tag/v0.8.6) has **not** been tested on a physical Pi.
 
 For a build today, choose a **Pi 4 Model B** and use the [full wired installer](../README.md#fresh-sd-card-to-dashboard) on a spare card. Keep the working card intact. Even a Pi 5 with both network interfaces fails the current model check.
 
@@ -14,7 +14,7 @@ Preliminary comparison for review, 30 December 2026. [Board specifications](#boa
 
 ## Board specifications
 
-Only the 4B passes the v0.8.5 model check. Every other board is untested with PiNT and excluded by that check. *Candidate* means its hardware looks suitable for future testing.
+Only the 4B passes the v0.8.6 model check. Every other board is untested with PiNT and excluded by that check. *Candidate* means its hardware looks suitable for future testing.
 
 **OS** refers to the [official Raspberry Pi OS Lite image lists](https://www.raspberrypi.com/software/operating-systems/) for Trixie and legacy Bookworm. **64** means listed for arm64. **32** means the processor is 32-bit. **Unlisted** means a 64-bit processor with no entry on those arm64 lists. CPU names below are Arm Cortex cores unless marked ARM11. The RAM options cover the model range. The 4B bench record does not specify the fitted RAM.
 
@@ -26,7 +26,7 @@ These boards have the interfaces needed for a phone dashboard alongside wired di
 
 | Model | CPU and RAM | OS | Ethernet and USB | Wi-Fi | PiNT evidence and limits |
 | --- | --- | --- | --- | --- | --- |
-| [Pi 4 Model B](https://www.raspberrypi.com/products/raspberry-pi-4-model-b/) | 4 × A72, 1.5 or 1.8 GHz. 1, 2, 3, 4 or 8 GB | 64 | 10/100/1000, separate from USB. 2 × USB 3 and 2 × USB 2 | Dual | **Physically confirmed**, Rev 1.5 through v0.7.1. v0.8.5 physical checks open. |
+| [Pi 4 Model B](https://www.raspberrypi.com/products/raspberry-pi-4-model-b/) | 4 × A72, 1.5 or 1.8 GHz. 1, 2, 3, 4 or 8 GB | 64 | 10/100/1000, separate from USB. 2 × USB 3 and 2 × USB 2 | Dual | **Physically confirmed**, Rev 1.5 through v0.7.1. v0.8.6 physical checks open. |
 | [Pi 5](https://www.raspberrypi.com/products/raspberry-pi-5/) | 4 × A76, 2.4 GHz. 1, 2, 4, 8 or 16 GB | 64 | 10/100/1000 via RP1. 2 × USB 3 and 2 × USB 2 | Dual | Untested candidate. Check RP1 interfaces, power and cooling under load. Check display drivers separately. |
 | [Pi 3 Model B](https://www.raspberrypi.com/products/raspberry-pi-3-model-b/) | 4 × A53, 1.2 GHz. 1 GB | 64 | 10/100 over USB 2. 4 × USB 2 | 2.4 GHz | Untested candidate for discovery and Link tools. Built-in port limited to 100 Mbit/s. |
 | [Pi 3 Model B+](https://www.raspberrypi.com/products/raspberry-pi-3-model-b-plus/) | 4 × A53, 1.4 GHz. 1 GB | 64 | 10/100/1000 over USB 2. 4 × USB 2 | Dual | Untested candidate. Raspberry Pi quotes about **300 Mbit/s maximum** over USB 2, even on a gigabit link. |
@@ -84,7 +84,7 @@ On a Pi 3B, 3B+, 5 or keyboard computer, wired discovery, diagnostics and the ph
 
 The last column applies only if a future installer accepts the board. A successful boot alone cannot establish feature support.
 
-| Feature in v0.8.5 | Physical evidence on a Pi 4B | Dependency on another Linux board |
+| Feature in v0.8.6 | Physical evidence on a Pi 4B | Dependency on another Linux board |
 | --- | --- | --- |
 | [Switch discovery](../pint/discovery.py) listens for LLDP and CDP. There is no FDP decoder. | v0.7.1 saw the switch and port over LLDP. No VLAN was advertised. No physical CDP result recorded. | Plausible with a wired driver that passes the frames to packet capture and a switch that advertises them. An advertised VLAN alone cannot establish the effective VLAN. |
 | [Passive DHCP](../pint/dhcp.py) shows the Pi's own current wired lease. [Passive discovery](../app.py) listens for mDNS as well as switch adverts. | v0.7.1 showed ten lease options and cleared stale data on unplug. No separate physical mDNS acceptance recorded. | Needs a readable lease and multicast reception. Passive mode still allows ordinary OS traffic. It does not collect every client's lease. |
@@ -97,9 +97,9 @@ The last column applies only if a future installer accepts the board. A successf
 
 ### What the tests establish
 
-- **Physical, 19 December 2026.** The [v0.7 diagnostics](bench.md#v07-release-checks), [v0.7.1 phone and screen](bench.md#v071-release-checks) and [Rev 1.5 cable check](bench.md#working-card-baseline-on-19-december-2026) used Trixie arm64. The tests used an existing card with separate wired DHCP. They do not cover a fresh Bookworm build, every RAM option, a move between two different switch ports or v0.8.5 recovery.
-- **Virtual Linux, 27 December.** The [v0.8.5 installer](bench.md#offline-arm64-installer-checks-on-27-december-2026) passed on isolated Debian Bookworm and Trixie ARM64 guests, including upgrade, restart, injected failures, interruption, rollback and firewall reload. The guests used a 4B model string, virtual Ethernet and Wi-Fi, and placeholder display overlays. [Simulated packets and browser tests](bench.md#offline-checks-on-26-december-2026) add software coverage only.
-- **Throughput method.** The [Bookworm](bench.md#isolated-linux-verification-on-19-december-2026) and [Trixie](bench.md#trixie-arm64-verification-on-19-december-2026) v0.8 endpoint checks used virtual links and one-second TCP, reverse TCP and UDP runs targeting 1 Mbit/s. They show interoperability only. In v0.8.5 an administrator must install iPerf3 separately and [authorise a session](../installer/flow.py) on an isolated network. It defaults off, uses the wired IPv4 address and port 5201 for up to ten minutes, and reports results at the client. The hotspot is for management. [Managed Flow](flow-integration.md) is unavailable.
+- **Physical, 19 December 2026.** The [v0.7 diagnostics](bench.md#v07-release-checks), [v0.7.1 phone and screen](bench.md#v071-release-checks) and [Rev 1.5 cable check](bench.md#working-card-baseline-on-19-december-2026) used Trixie arm64. The tests used an existing card with separate wired DHCP. They do not cover a fresh Bookworm build, every RAM option, a move between two different switch ports or recovery in v0.8.5 and later.
+- **Virtual Linux, 27 December.** The [v0.8.5 installer](bench.md#offline-arm64-installer-checks-on-27-december-2026) passed on isolated Debian Bookworm and Trixie ARM64 guests, including upgrade, restart, injected failures, interruption, rollback and firewall reload. The guests used a 4B model string, virtual Ethernet and Wi-Fi, and placeholder display overlays. These results do not cover the installer changes in v0.8.6. [Simulated packets and browser tests](bench.md#offline-checks-on-26-december-2026) add software coverage only.
+- **Throughput method.** The [Bookworm](bench.md#isolated-linux-verification-on-19-december-2026) and [Trixie](bench.md#trixie-arm64-verification-on-19-december-2026) v0.8 endpoint checks used virtual links and one-second TCP, reverse TCP and UDP runs targeting 1 Mbit/s. They show interoperability only. In v0.8.6 an administrator must install iPerf3 separately and [authorise a session](../installer/flow.py) on an isolated network. It defaults off, uses the wired IPv4 address and port 5201 for up to ten minutes, and reports results at the client. The hotspot is for management. [Managed Flow](flow-integration.md) is unavailable.
 
 ## Recording another board
 
@@ -112,4 +112,4 @@ For a future authorised check, add the dated result to the [bench record](bench.
 | Results | Pass, fail or untested for install, restart, cable change, LLDP, CDP, DHCP, mDNS, each Link tool, phone and display |
 | Throughput, if authorised | Client and server versions, wired or wireless path, negotiated links, protocol, direction, duration, requested rate and actual receiver result |
 
-One future option is to keep a single codebase with model profiles for interface names, radio capabilities and display options. No profiles ship in v0.8.5.
+One future option is to keep a single codebase with model profiles for interface names, radio capabilities and display options. No profiles ship in v0.8.6.

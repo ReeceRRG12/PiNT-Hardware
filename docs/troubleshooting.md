@@ -17,7 +17,11 @@ If the setup LAN overlaps `192.168.50.0/24`, use another setup LAN. The installe
 
 ## Setup stopped
 
-If power failed during a v0.8.5 service switch, boot the card and repeat the same full installer over wired SSH. Free space first if the disk is full. Leave `/opt/pint/.installing`, hidden copies ending in `.previous` and the release directories in place. Setup checks the saved record, restores an incomplete switch and retries. If it reports a file changed independently, inspect that file and the private backup before continuing.
+If power failed during a service switch in v0.8.5 or later, boot the card and repeat the same full installer over wired SSH. Free space first if the disk is full. Leave `/opt/pint/.installing`, hidden copies ending in `.previous` and the release directories in place. Setup checks the saved record, restores an incomplete switch and retries. If it reports a file changed independently, inspect that file and the private backup before continuing.
+
+If v0.8.5 setup keeps stopping straight after `Restoring the interrupted PiNT installation before retrying`, or says `The active release changed after interrupted setup`, an earlier failed upgrade has left its recovery record behind. Run the v0.8.6 full installer. It restores the saved files, clears the record and carries on even if the previous build cannot start. Do not delete the record yourself.
+
+If setup says it could not fully restore the previous build, act on the final message first, then run setup again.
 
 If setup reports that it could not restore `arp_ignore` or `arp_announce`, check the live values with `sysctl net.ipv4.conf.all.arp_ignore net.ipv4.conf.all.arp_announce`. Compare them with the previous values in the warning before retrying. These settings affect all interfaces.
 
@@ -60,7 +64,7 @@ sudo grep '^psk=' /etc/NetworkManager/system-connections/pint-hotspot.nmconnecti
 
 ## Private settings and updates
 
-To upgrade to v0.8.5, use the [full installer](../README.md#local-installation-and-updates) over wired SSH. The request for a full installation is expected even on v0.8.4.
+To upgrade to v0.8.6, use the [full installer](../README.md#local-installation-and-updates) over wired SSH. The request for a full installation is expected even on v0.8.5.
 
 The v0.6 password link opens on the computer that started the SSH tunnel. Keep SSH open and use the full link once within five minutes. If the page expired, start the command again. If port 8765 is busy, close the previous session first. An unsuccessful restart triggers an attempt to restore the original Wi-Fi profile. Use wired SSH to run `pint-check` and confirm the hotspot is back before reconnecting the phone. Never share the link or screenshot it.
 
