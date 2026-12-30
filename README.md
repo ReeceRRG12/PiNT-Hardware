@@ -273,3 +273,5 @@ v0.4 introduced the SSH installer, passive lease view, listener health, per-link
 Early versions of PiNT Hardware were developed with [Claude](https://claude.ai) by Anthropic.
 
 [Pi Network Tools](https://pinetworktools.com) · [MIT licence](LICENSE)
+
+[Buy me a PiNT](https://ko-fi.com/pinetworktools)
